@@ -216,12 +216,17 @@ class Webhook:
     "Clients MUST validate the task ID matches an expected task". Section
     13.2: "Clients SHOULD verify the task ID in the payload matches an
     expected task they created". Pass None to skip that test.
+
+    tokens maps each task id to the token the client set in that task's
+    push notification configuration. Section 13.2 has clients use a
+    unique token for each configuration, so a token is compared with the
+    one for the task the payload names, not with one token for the webhook.
     """
 
-    def __init__(self, key, token, expected, verify_sig=True,
+    def __init__(self, key, tokens, expected, verify_sig=True,
                  check_token=True, window=300, remember=True):
         self.key = key
-        self.token = token
+        self.tokens = tokens
         self.expected = expected
         self.verify_sig = verify_sig
         self.check_token = check_token
@@ -239,11 +244,11 @@ class Webhook:
                 return "reject: signature does not verify"
         if self.window is not None and abs(now - note["timestamp"]) > self.window:
             return "reject: outside the freshness window"
-        if self.check_token and note.get("token") != self.token:
-            return "reject: token does not match this task"
         task_id = json.loads(note["body"])["taskId"]
         if self.expected is not None and task_id not in self.expected:
             return "reject: not a task this client created"
+        if self.check_token and note.get("token") != self.tokens.get(task_id):
+            return "reject: token does not match this task"
         if self.remember:
             if task_id in self.seen:
                 return "reject: already handled"
@@ -450,10 +455,13 @@ def main():
 
     print()
     print("Part E: the notification arriving at the client's webhook.")
-    token = "task-token-" + "0" * 8
+    # One token per task, set in each task's push notification configuration.
+    tokens = {"task-7781": "task-token-" + "0" * 8,
+              "task-7782": "task-token-" + "1" * 8}
+    token = tokens["task-7781"]
     body = json.dumps({"taskId": "task-7781", "state": "completed"}).encode()
     created = {"task-7781", "task-7782"}     # the tasks this client started
-    hook = Webhook(hook_key, token, created)
+    hook = Webhook(hook_key, tokens, created)
     good = send_notification(body, hook_key, token)
     check("a notification the server authenticated", "accept: task-7781",
           hook.post(good))
@@ -464,18 +472,18 @@ def main():
                      "signature": ""}))
     check("signed with another key", "reject: signature does not verify",
           hook.post(send_notification(body, attacker_key, token)))
-    check("correctly signed, wrong task token",
+    check("correctly signed, task-7782 with task-7781's token",
           "reject: token does not match this task",
           hook.post(send_notification(
-              json.dumps({"taskId": "task-9999",
+              json.dumps({"taskId": "task-7782",
                           "state": "completed"}).encode(),
-              hook_key, "task-token-99999999")))
+              hook_key, token)))
     check("correctly signed, captured an hour ago",
           "reject: outside the freshness window",
           hook.post(send_notification(
               json.dumps({"taskId": "task-7782",
                           "state": "completed"}).encode(),
-              hook_key, token, timestamp=NOW - 3600)))
+              hook_key, tokens["task-7782"], timestamp=NOW - 3600)))
     # Authentic, fresh and carrying our token, but about a task we never
     # started. Only the comparison with the created set refuses it.
     stranger = json.dumps({"taskId": "task-9999",
@@ -487,8 +495,8 @@ def main():
           hook.post(send_notification(
               json.dumps({"taskId": "task-7782",
                           "state": "completed"}).encode(),
-              hook_key, token)))
-    open_hook = Webhook(hook_key, token, None, verify_sig=False,
+              hook_key, tokens["task-7782"])))
+    open_hook = Webhook(hook_key, tokens, None, verify_sig=False,
                         check_token=False, window=None, remember=False)
     check("a POST failing four tests, to a webhook that verifies nothing",
           "accept: task-9999",
