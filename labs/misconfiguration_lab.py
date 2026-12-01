@@ -26,6 +26,10 @@ Deliberate simplifications:
   * The leaked error page is built from fixed strings so that it is the same
     on every machine. It is not a real traceback.
   * Correlation ids are a counter (req-0001). A real service uses a random id.
+  * Both bookings belong to the guest the auditor's token was issued to.
+    The API checks that a token is valid, not whose booking it is: object
+    ownership is module 9's subject, and this lab leaves it out so that
+    every result below is about configuration.
   * Tokens and the operator's secret are random per run and never printed.
     The vendor's default account is a placeholder pair, not a real default.
   * Responses carry only the headers this module is about. A real 401 also
@@ -171,7 +175,7 @@ class Api:
         self.bookings = {
             1001: {"guest": "A. Guest", "email": "a.guest@mail.example",
                    "room": 412},
-            1002: {"guest": "B. Guest", "email": "b.guest@mail.example",
+            1002: {"guest": "A. Guest", "email": "a.guest@mail.example",
                    "room": 118},
         }
         self.guest_token = secrets.token_urlsafe(16)
