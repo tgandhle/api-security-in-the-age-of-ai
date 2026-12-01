@@ -789,12 +789,17 @@ REFUND_300 = {"booking_id": "bkg-1001", "amount": 300}
 
 # Each record: the finding it came from, the checklist item of the control
 # that failed, the requests to send in order, and what the last one must
-# answer. "field" names a value the last answer must also carry.
+# answer. "field" names a value the last answer must also carry. "confirm"
+# is one more request, sent after them by someone allowed to look, with the
+# status and the value it must answer: proof the refused request changed
+# nothing.
 REGRESSION = (
     {"id": "REG-01", "finding": "cancelBooking: object-level",
      "control": "bola-02",
      "steps": (("cust-b", "DELETE", "/bookings/bkg-1001", None),),
-     "expect": 404},
+     "expect": 404,
+     "confirm": (("cust-a", "GET", "/bookings/bkg-1001", None),
+                 200, ("status", "confirmed"))},
     {"id": "REG-02", "finding": "refundBooking: function-level",
      "control": "prop-02",
      "steps": (("cust-a", "POST", "/admin/refunds", REFUND_300),),
@@ -843,6 +848,11 @@ def replay(make, rec):
         return "fail"
     if "field" in rec and answer.get(rec["field"][0]) != rec["field"][1]:
         return "fail"
+    if "confirm" in rec:
+        (identity, method, path, body), status, (name, value) = rec["confirm"]
+        got, answer = api.call(identity, method, path, body)
+        if got != status or answer.get(name) != value:
+            return "fail"
     return "pass"
 
 
@@ -991,9 +1001,10 @@ def main():
     expected = {"REG-07": ["fail", "fail", "pass"]}
     for rec in REGRESSION:
         outcomes[rec["id"]] = [replay(maker(b), rec) for b in (V1, V2, V3)]
-        record("%s %s, %d request%s, expect %d" % (
+        record("%s %s, %d request%s, expect %d%s" % (
             rec["id"], rec["control"], len(rec["steps"]),
-            "" if len(rec["steps"]) == 1 else "s", rec["expect"]),
+            "" if len(rec["steps"]) == 1 else "s", rec["expect"],
+            ", then confirm" if "confirm" in rec else ""),
             expected.get(rec["id"], ["fail", "pass", "pass"]),
             outcomes[rec["id"]])
     record("records that fail on v1, v2, v3", [7, 1, 0],
