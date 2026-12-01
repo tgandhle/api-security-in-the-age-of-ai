@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "18f8a6d55c023d02",
+  "data_version": "518a8f2ad297c195",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -3999,7 +3999,7 @@
       "id": "rev-03",
       "severity": "Medium",
       "title": "The report states coverage: fully assessed, partly assessed, blocked, clean",
-      "detail": "A reader assumes anything unmentioned was assessed and fine. A module with any unanswered rule is never reported as clean.",
+      "detail": "A reader assumes anything unmentioned was assessed and fine. A module with any unanswered rule is never reported as clean, and a clean module is named with the rules it was clean on.",
       "lesson": "Design review",
       "lesson_path": "topics/design-review/index.html#reference",
       "applicability": {
