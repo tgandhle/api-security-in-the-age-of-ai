@@ -95,6 +95,7 @@
 <h3>Sensitive changes</h3>
 <div class="prose">
 <p>Before changing the sign-in address, the password or the second factor, ask for the current password again, or the second factor. API2:2023 lists it under prevention: "Require re-authentication for sensitive operations". Then notify the old address, because that is the one the real owner still reads.</p>
+<p>A new sign-in address also needs proof that the requester controls it. Re-authentication proves who is asking, not whose address they typed. If the change takes effect at once, a member who signs in with their own password can move their account onto an address that already belongs to someone else, and the other account is overwritten. So hold the new address as pending, send a confirmation link to it, and change nothing until the link is used. If the address already has an account, send no link, tell that address's owner, and give the requester the same answer as for a free address, so the form does not become a way to test which addresses are registered.</p>
 </div>
 
 <h3>Where each check sits</h3>
@@ -150,7 +151,7 @@
 <tr><td>One-time codes</td><td>Six digits, a 30 second step, the current step or the one before it</td><td>RFC 6238 recommends the 30 second step and at most one step of allowance. A wider window is a longer time in which a stolen code still works.</td></tr>
 </tbody></table></div>
 <div class="prose">
-<p><strong>The lab's hash settings are not a default.</strong> The lab uses PBKDF2 with <a href="../../glossary/index.html#hmac">HMAC</a>-SHA-256 and 1,000 iterations. That is a lab value, chosen so the lab finishes quickly, and it is 600 times lower than the cheat sheet's figure for PBKDF2. Python's <code>hashlib</code> has no Argon2id on the Python 3.13 and 3.14 builds the lab was run on. It has <code>hashlib.scrypt</code> and <code>hashlib.pbkdf2_hmac</code>, and the documentation for the second says: "Function only available when Python is compiled with OpenSSL." So the lab carries its own copy of PBKDF2, written with the <code>hmac</code> module, for a Python where the library function is missing, and check 50 compares the copy with the library function wherever both exist. The cheat sheet's rule of thumb for tuning is about the server, not the lab: "As a general rule, calculating a hash should take less than one second."</p>
+<p><strong>The lab's hash settings are not a default.</strong> The lab uses PBKDF2 with <a href="../../glossary/index.html#hmac">HMAC</a>-SHA-256 and 1,000 iterations. That is a lab value, chosen so the lab finishes quickly, and it is 600 times lower than the cheat sheet's figure for PBKDF2. Python's <code>hashlib</code> has no Argon2id on the Python 3.13 and 3.14 builds the lab was run on. It has <code>hashlib.scrypt</code> and <code>hashlib.pbkdf2_hmac</code>, and the documentation for the second says: "Function only available when Python is compiled with OpenSSL." So the lab carries its own copy of PBKDF2, written with the <code>hmac</code> module, for a Python where the library function is missing, and check 56 compares the copy with the library function wherever both exist. The cheat sheet's rule of thumb for tuning is about the server, not the lab: "As a general rule, calculating a hash should take less than one second."</p>
 <p><strong>Reading NIST.</strong> SP 800-63B-4 is written for government systems, and several of its requirements name federal agencies: "This guideline focuses on the authentication of subjects who interact with government information systems". Where this page says NIST requires something, it means NIST requires it of the systems that guideline covers. For everyone else it is a well-argued reference, and most of the defaults above follow it.</p>
 </div>
 
@@ -161,7 +162,7 @@
 <p><strong>Doesn't stop a reused password on an account with no second factor.</strong> Throttling counts failures. A breached password does not fail. Checks 28 and 29 in the lab show a stuffing run that is never throttled. Of the two members who reused a password, it opens the account of the one with no second factor. For those accounts the remaining controls are indirect: screening new passwords against breach lists, forcing a change when a password is known to be compromised, and noticing the pattern in the logs.</p>
 <p><strong>Doesn't protect the stored hashes.</strong> Throttling limits guesses made through the endpoint. An attacker holding a copy of the password table guesses on their own hardware with no limit at all, and the only things in the way are the salt and the cost of the hash.</p>
 <p><strong>Doesn't cover what happens after sign-in.</strong> A correct login produces a session. How that session is stored, sent and ended is <a href="../browser-sessions-and-csrf/index.html">module 28</a>. What a signed-in user may do is Part 2 of the course.</p>
-<div class="callout warn"><strong>Lockout is not free.</strong> Check 52 in the lab is the cost: after five wrong guesses by someone else, the account's owner presents the right password and is refused. Every lockout design chooses how much of that to accept. A lock that is short and capped bounds each lock, not the attack: one more wrong guess when a lock ends starts the next one, so an attacker who keeps guessing keeps the owner out for as long as they keep going. The reset route, which stays open and clears the count, is what lets the owner back in (checks 57 and 58). A permanent lock hands anyone who knows a username a way to close the account.</div>
+<div class="callout warn"><strong>Lockout is not free.</strong> Check 58 in the lab is the cost: after five wrong guesses by someone else, the account's owner presents the right password and is refused. Every lockout design chooses how much of that to accept. A lock that is short and capped bounds each lock, not the attack: one more wrong guess when a lock ends starts the next one, so an attacker who keeps guessing keeps the owner out for as long as they keep going. The reset route, which stays open and clears the count, is what lets the owner back in (checks 63 and 64). A permanent lock hands anyone who knows a username a way to close the account.</div>
 </div>
 
 <h2>6. Prove it</h2>
@@ -179,6 +180,7 @@
 <li>A thousand guesses at a reset token change nothing and do not lock the account.</li>
 <li>A common password, the service's name and a short password are refused when a password is set, with the reason.</li>
 <li>An email change with a valid session and no current password is refused, and the old address is told when a change succeeds.</li>
+<li>An email change takes effect only after the new address confirms it. A change to an address that already has an account changes nothing, and gets the same answer as a change to a free address.</li>
 <li>Two accounts with the same password have different stored hashes.</li>
 </ul>
 </div>
@@ -242,31 +244,38 @@ Part D: reset tokens.
 
 Part E: re-authentication and password storage.
 43. email change with a stolen session and no password               401 invalid credentials
-44.   with the session and the current password                      200 email changed
-45.   messages waiting at ben's old address                          ['your sign-in address was changed to ben@work.example']
-46. registering with Password1!                                      400 password is on the blocklist of common or expected values
-47. registering with the service's own name as the password          400 password is on the blocklist of common or expected values
-48. stored hashes of gia and hal, who share a password, are equal    False
-49. stolen table, the same one pass of 11 candidates: cracked        []
-50. pure-Python PBKDF2 equals hashlib.pbkdf2_hmac where that exists  True
+44.   with the session and the current password                      200 if that address can be used, a confirmation link was sent to it
+45.   messages waiting at ben's old address                          ['a change of your sign-in address to ben@work.example was requested']
+46.   ben opens the link sent to ben@work.example                    200 email changed
+47.   and signs in with the new address                              200
+48. mal, with his own password, asks to move to chen's address       200 if that address can be used, a confirmation link was sent to it
+49.   links sent to chen's address                                   0
+50.   chen still signs in with her own password                      200
+51.   messages waiting for chen                                      ['someone asked to move another account to this address; nothing changed']
+52. registering with Password1!                                      400 password is on the blocklist of common or expected values
+53. registering with the service's own name as the password          400 password is on the blocklist of common or expected values
+54. stored hashes of gia and hal, who share a password, are equal    False
+55. stolen table, the same one pass of 11 candidates: cracked        []
+56. pure-Python PBKDF2 equals hashlib.pbkdf2_hmac where that exists  True
 
 Part F: the legitimate user, and the cost of lockout.
-51. chen signs in with her own password                              200
-52. after five wrong guesses by someone else, chen gets              429 too many attempts
-53.   and once Retry-After has passed                                200
-54.   failures still counted against chen after that                 0
-55. one guess a second for an hour, 3600 sent: guesses tested        11
-56.   longest single lock, seconds                                   900
-57. chen, still locked out, resets her password                      200 password changed, sign in to continue
-58.   and signs in at once with the new one                          200
+57. chen signs in with her own password                              200
+58. after five wrong guesses by someone else, chen gets              429 too many attempts
+59.   and once Retry-After has passed                                200
+60.   failures still counted against chen after that                 0
+61. one guess a second for an hour, 3600 sent: guesses tested        11
+62.   longest single lock, seconds                                   900
+63. chen, still locked out, resets her password                      200 password changed, sign in to continue
+64.   and signs in at once with the new one                          200
 
-all 58 lab checks passed</code></pre>
+all 64 lab checks passed</code></pre>
 <div class="prose">
 <p>Four results are worth a second look. Checks 20 and 21 are the spray: the per-source limit refuses it after ten failures, and not one account locked while it ran, which is what a counter per account alone would have reported. Checks 26 to 29 are the stuffing run. From one address the source limit cuts it off, but only after the first pair, which was correct, had already opened ana's account. From twenty addresses nothing is refused at all, and of the two accounts whose password was reused, the one that survives is the one with a second factor. Check 30 is the signal that run leaves behind: a message to ben that his password was right and the code was not, which tells him to change it.</p>
-<p>Check 34 sends a thousand guesses at a reset token. Ten are tested and 990 are refused. None of them is counted against chen's account, because the reset endpoint counts failures by source only, and in check 38 her real token still works. Check 55 measures what the lock is worth: an attacker who sends one guess a second for an hour gets 11 of 3,600 tested.</p>
+<p>Checks 44 to 51 are the address change. The current password is not enough on its own: the change waits until ben uses the link sent to his new address (check 46). When mal, signed in with his own password, asks for chen's address, the answer is the same as ben's, no link goes to chen's address, and chen's account still opens with her own password (checks 48 to 50). Without the pending step, the same request replaces chen's account with mal's.</p>
+<p>Check 34 sends a thousand guesses at a reset token. Ten are tested and 990 are refused. None of them is counted against chen's account, because the reset endpoint counts failures by source only, and in check 38 her real token still works. Check 61 measures what the lock is worth: an attacker who sends one guess a second for an hour gets 11 of 3,600 tested.</p>
 <p><strong>Try next:</strong></p>
 <ul>
-<li>Change <code>ACCOUNT_FAILURES</code> from 5 to 8 and run it again. Check 17 becomes <code>1 x 200, 10 x 401</code>: dee's password is the eighth guess in the list, and the account now allows eight. Five checks differ in all (17, 18, 19, 25 and 55) and the lab exits 1. A threshold only protects passwords that are not among the first few guesses, which is what the blocklist is for.</li>
+<li>Change <code>ACCOUNT_FAILURES</code> from 5 to 8 and run it again. Check 17 becomes <code>1 x 200, 10 x 401</code>: dee's password is the eighth guess in the list, and the account now allows eight. Five checks differ in all (17, 18, 19, 25 and 61) and the lab exits 1. A threshold only protects passwords that are not among the first few guesses, which is what the blocklist is for.</li>
 <li>In <code>FixedAuth._code_ok</code>, delete <code>step + offset &gt; user["last_step"] and</code> from the condition. Check 32 changes from 401 to 200, and nothing else changes. A code that can be used twice is a code an eavesdropper can use.</li>
 <li>In <code>FixedAuth.reset</code>, delete <code>entry["email"] != email or</code> from the condition. Check 35 changes to <code>200 password changed, sign in to continue</code>: a token issued to the attacker's own account now resets chen's password. No other check changes.</li>
 </ul>
@@ -303,7 +312,7 @@ all 58 lab checks passed</code></pre>
 </div>
 <pre><code>self.by_source.setdefault(source, []).append(self.clock.now)
 return</code></pre>
-<fieldset><legend>Check 55 sends one wrong guess a second for an hour, rotating through 250 source addresses. How many of the 3,600 guesses are tested now?</legend>
+<fieldset><legend>Check 61 sends one wrong guess a second for an hour, rotating through 250 source addresses. How many of the 3,600 guesses are tested now?</legend>
 <label><input type="radio" name="authn-x1" value="a"> 11, as before. The source limit does the same job.</label>
 <label><input type="radio" name="authn-x1" value="b"> 10. The source limit stops the run at its tenth failure.</label>
 <label><input type="radio" name="authn-x1" value="c" data-correct="true"> 3600. Every guess is tested.</label>
@@ -315,7 +324,7 @@ return</code></pre>
 <ul>
 <li data-option="a">No. The 11 came from the account lock, which is the thing this edit removes. The source limit counts failures per address, and the guesses arrive from 250 of them.</li>
 <li data-option="b">That is what happens to a run from one address, and check 20 still prints <code>10 x 401, 5 x 429</code>. This run rotates addresses, so each one fails once every 250 seconds and never has ten failures inside the 600 second window.</li>
-<li data-option="c">Correct. Check 55 prints 3600 and check 56 prints 0, because no lock is ever issued. Seven checks differ in all: 17, 18, 19, 25, 52, 55 and 56. Check 17 now reads <code>1 x 200, 10 x 401</code>, so the brute force on dee succeeds as well. This is why check <code>authn-02</code> in the <a href="#reference">Reference</a> layer asks for both counters.</li>
+<li data-option="c">Correct. Check 61 prints 3600 and check 62 prints 0, because no lock is ever issued. Seven checks differ in all: 17, 18, 19, 25, 58, 61 and 62. Check 17 now reads <code>1 x 200, 10 x 401</code>, so the brute force on dee succeeds as well. This is why check <code>authn-02</code> in the <a href="#reference">Reference</a> layer asks for both counters.</li>
 <li data-option="d">No. Removing a counter removes refusals. Nothing is refused that was not refused before.</li>
 </ul>
 </details>
@@ -376,7 +385,7 @@ ok = self._verify(user, password)</code></pre>
 <div class="prose">
 <p>Change <code>LOCK_CAP = 900</code> to <code>LOCK_CAP = 86400</code>. Locks still start at 60 seconds and double with each further failure.</p>
 </div>
-<fieldset><legend>Check 56 prints the longest single lock issued during the hour of guessing. What does it print now?</legend>
+<fieldset><legend>Check 62 prints the longest single lock issued during the hour of guessing. What does it print now?</legend>
 <label><input type="radio" name="authn-x4" value="a"> 86400</label>
 <label><input type="radio" name="authn-x4" value="b"> 900</label>
 <label><input type="radio" name="authn-x4" value="c" data-correct="true"> 1920</label>
@@ -388,7 +397,7 @@ ok = self._verify(user, password)</code></pre>
 <ul>
 <li data-option="a">The cap is a ceiling, not a value. Doubling from 60 seconds has to climb to it, and one hour is not long enough to get there.</li>
 <li data-option="b">900 was the old cap. With the cap out of the way the fifth lock is 960 seconds and the sixth is longer still.</li>
-<li data-option="c">Correct. The locks issued are 60, 120, 240, 480, 960 and 1920 seconds, and the last one runs past the end of the hour. Check 55 drops from 11 to 10 guesses tested. One fewer guess for the attacker costs the owner a lock of 32 minutes in place of 15, and the doubling would continue to a full day. Check <code>authn-04</code> in the <a href="#reference">Reference</a> layer asks for the bound to be chosen, because this is the trade.</li>
+<li data-option="c">Correct. The locks issued are 60, 120, 240, 480, 960 and 1920 seconds, and the last one runs past the end of the hour. Check 61 drops from 11 to 10 guesses tested. One fewer guess for the attacker costs the owner a lock of 32 minutes in place of 15, and the doubling would continue to a full day. Check <code>authn-04</code> in the <a href="#reference">Reference</a> layer asks for the bound to be chosen, because this is the trade.</li>
 <li data-option="d">The lab measures one hour, but no lock is defined by the length of the measurement.</li>
 </ul>
 </details>
@@ -419,6 +428,8 @@ ok = self._verify(user, password)</code></pre>
 <li><span class="label base">Baseline</span>Generate reset tokens with 32 bytes from a cryptographic generator, store only a hash, tie each to one account, expire it after 15 minutes, delete it on use, and let a new request replace the old token.</li>
 <li><span class="label base">Baseline</span>After a reset, end the account's sessions, notify the user and require a normal sign-in.</li>
 <li><span class="label base">Baseline</span>Require the current password or a second factor to change the sign-in address, the password or the second factor, and notify the previous address.</li>
+<li><span class="label std">Standard</span>The OWASP Authentication Cheat Sheet recommends holding a proposed new email address as pending and sending a confirmation-required message to it, both for users who have a second factor and for users who do not. For a user with no second factor it also recommends a confirmation-required message to the current address. <a href="#source-authn">Authentication Cheat Sheet</a>, Changing A User's Registered Email Address.</li>
+<li><span class="label base">Baseline</span>Apply a new sign-in address only when the link sent to it is used. If the address already belongs to an account, send no link, notify that address, and answer the requester as for a free address. The lab notifies the old address rather than asking it to confirm.</li>
 <li><span class="label base">Baseline</span>Log every failure, lockout and reset, and alert on the patterns: many accounts from one source, and many sources against one account. <a href="../logging-and-detection/index.html">Module 30</a> (Logging, detection and response) covers what to do with them.</li>
 <li><span class="label opt">Option</span>Require a CAPTCHA after a few failures. The Authentication Cheat Sheet treats it as defence in depth that makes guessing slower and more expensive, not as prevention.</li>
 <li><span class="label opt">Option</span>Ask for the second factor only when a sign-in looks unusual: a new device, an unusual location, an address that has tried several accounts.</li>
@@ -434,7 +445,7 @@ ok = self._verify(user, password)</code></pre>
 <li data-check="authn-03" data-severity="Medium"><strong>Login, reset and registration answer the same for known and unknown accounts</strong> <span>The status, body, headers and work are the same, and an unknown username reaches the 429 after the same number of failures as a real one.</span></li>
 <li data-check="authn-04" data-severity="High"><strong>Lockout is temporary and bounded, and refused attempts do not extend it</strong> <span>The longest lock is a chosen value, attempts refused during a lock are not counted, a correct sign-in clears the count, and a locked user can still reset the password.</span></li>
 <li data-check="authn-05" data-severity="Critical"><strong>Reset tokens are random, single use, short-lived and bound to one account</strong> <span>They come from a cryptographic generator, only a hash is stored, failed attempts are limited by source without locking the account, and a successful reset ends existing sessions and notifies the user.</span></li>
-<li data-check="authn-06" data-severity="High"><strong>Changing the sign-in address, password or second factor requires re-authentication</strong> <span>A valid session alone is refused, the current password or second factor is checked, and the previous address is notified of the change.</span></li>
+<li data-check="authn-06" data-severity="High"><strong>Changing the sign-in address, password or second factor requires re-authentication</strong> <span>A valid session alone is refused, the current password or second factor is checked, the previous address is notified of the change, and a new address takes effect only after it confirms.</span></li>
 <li data-check="authn-07" data-severity="High"><strong>Passwords are stored with a salted password hashing scheme at published parameters</strong> <span>Argon2id, scrypt or PBKDF2 at the settings the Password Storage Cheat Sheet gives, a random salt per user, and no fast or unsalted hash anywhere, including old accounts.</span></li>
 <li data-check="authn-08" data-severity="High"><strong>New passwords are checked against a blocklist and a minimum length</strong> <span>The whole password is compared with common, breached and service-specific values, the reason for a refusal is shown, and there are no character-type rules or scheduled changes.</span></li>
 <li data-check="authn-09" data-severity="Medium"><strong>Authentication failures, lockouts and resets are logged and alerted on</strong> <span>The alerts cover one source failing across many accounts and many sources failing against one account, and a user is told when their password was right and the second factor was not.</span></li>
@@ -445,7 +456,7 @@ ok = self._verify(user, password)</code></pre>
 <ul class="prose">
 <li id="source-api2"><a href="https://api-security.owasp.org/editions/2023/en/0xa2-broken-authentication/">OWASP API Security Top 10 2023, API2:2023 Broken Authentication</a>. The risk table, Is the API Vulnerable, both attack scenarios and How To Prevent. An awareness document: it sets no requirements.</li>
 <li id="source-a07"><a href="https://top10.owasp.org/2025/A07_2025-Authentication_Failures/">OWASP Top 10:2025, A07:2025 Authentication Failures</a>. Description and How to prevent. An awareness document: it sets no requirements.</li>
-<li id="source-authn"><a href="https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html">OWASP Cheat Sheet Series, Authentication Cheat Sheet</a>, read 4 October 2026. Authentication and Error Messages, Protect Against Automated Attacks, Account Lockout, CAPTCHA, Require Re-authentication for Sensitive Features.</li>
+<li id="source-authn"><a href="https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html">OWASP Cheat Sheet Series, Authentication Cheat Sheet</a>, read 4 October 2026. Authentication and Error Messages, Protect Against Automated Attacks, Account Lockout, CAPTCHA, Require Re-authentication for Sensitive Features. Changing A User's Registered Email Address, read 1 December 2026.</li>
 <li id="source-stuffing"><a href="https://cheatsheetseries.owasp.org/cheatsheets/Credential_Stuffing_Prevention_Cheat_Sheet.html">OWASP Cheat Sheet Series, Credential Stuffing Prevention Cheat Sheet</a>, read 4 October 2026. Multi-Factor Authentication, Alternative Defenses, IP Mitigation and Intelligence, Notify users about unusual security events.</li>
 <li id="source-forgot"><a href="https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html">OWASP Cheat Sheet Series, Forgot Password Cheat Sheet</a>, read 4 October 2026. Introduction, Forgot Password Request, User Resets Password, General Security Practices, Account Lockout.</li>
 <li id="source-mfa"><a href="https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html">OWASP Cheat Sheet Series, Multifactor Authentication Cheat Sheet</a>, read 4 October 2026. Introduction, Advantages, Quick Recommendations, Changing MFA Factors.</li>

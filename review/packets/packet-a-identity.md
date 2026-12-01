@@ -16,7 +16,7 @@ Scope: API keys, request signing, OAuth, JWT and JWKS, sender-constrained tokens
 | 7 | Sender-constrained tokens: mTLS and DPoP | 15 | 8 |
 | 8 | Workload and agent identity lifecycle | 16 | 8 |
 | 19 | Delegation and token exchange | 22 | 8 |
-| 27 | Attacks on authentication endpoints | 24 | 10 |
+| 27 | Attacks on authentication endpoints | 26 | 10 |
 | 35 | OpenID Connect and ID tokens | 22 | 10 |
 | 36 | Client authentication, PAR and high-assurance OAuth | 27 | 10 |
 | 37 | SAML assertions and where they meet APIs | 24 | 10 |
@@ -607,6 +607,7 @@ Confirm the cited source says this, at the strength stated: must, should or may.
 - **27-S11** The 429 (Too Many Requests) status code "indicates that the user has sent too many requests in a given amount of time". The response may include a Retry-After header and must not be stored by a cache. A server is not required to use 429. RFC 6585 sections 4 and 7.2.
 - **27-S12** A server that generates a 401 (Unauthorized) response must send a WWW-Authenticate header field with at least one challenge. RFC 9110 sections 15.5.2 and 11.6.1. The lab models status and message only.
 - **27-S13** RFC 6238, an Informational RFC, recommends a default time step of 30 seconds and at most one time step of allowance for network delay, and says a verifier "MUST NOT accept the second attempt of the OTP after the successful validation has been issued for the first OTP". RFC 4226, also Informational, recommends throttling one-time password validation at the server. RFC 6238 section 5.2 and RFC 4226 section 7.3.
+- **27-S14** The OWASP Authentication Cheat Sheet recommends holding a proposed new email address as pending and sending a confirmation-required message to it, both for users who have a second factor and for users who do not. For a user with no second factor it also recommends a confirmation-required message to the current address. Authentication Cheat Sheet, Changing A User's Registered Email Address.
 
 ### The project's defaults (Baseline)
 
@@ -618,7 +619,8 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **27-B4** Generate reset tokens with 32 bytes from a cryptographic generator, store only a hash, tie each to one account, expire it after 15 minutes, delete it on use, and let a new request replace the old token.
 - **27-B5** After a reset, end the account's sessions, notify the user and require a normal sign-in.
 - **27-B6** Require the current password or a second factor to change the sign-in address, the password or the second factor, and notify the previous address.
-- **27-B7** Log every failure, lockout and reset, and alert on the patterns: many accounts from one source, and many sources against one account. Module 30 (Logging, detection and response) covers what to do with them.
+- **27-B7** Apply a new sign-in address only when the link sent to it is used. If the address already belongs to an account, send no link, notify that address, and answer the requester as for a free address. The lab notifies the old address rather than asking it to confirm.
+- **27-B8** Log every failure, lockout and reset, and alert on the patterns: many accounts from one source, and many sources against one account. Module 30 (Logging, detection and response) covers what to do with them.
 
 ### Alternatives (Option)
 
@@ -633,7 +635,7 @@ Confirm each is technically sound where the page says it applies.
 
 - [OWASP API Security Top 10 2023, API2:2023 Broken Authentication](https://api-security.owasp.org/editions/2023/en/0xa2-broken-authentication/): OWASP API Security Top 10 2023, API2:2023 Broken Authentication. The risk table, Is the API Vulnerable, both attack scenarios and How To Prevent. An awareness document: it sets no requirements.
 - [OWASP Top 10:2025, A07:2025 Authentication Failures](https://top10.owasp.org/2025/A07_2025-Authentication_Failures/): OWASP Top 10:2025, A07:2025 Authentication Failures. Description and How to prevent. An awareness document: it sets no requirements.
-- [OWASP Cheat Sheet Series, Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html): OWASP Cheat Sheet Series, Authentication Cheat Sheet, read 4 October 2026. Authentication and Error Messages, Protect Against Automated Attacks, Account Lockout, CAPTCHA, Require Re-authentication for Sensitive Features.
+- [OWASP Cheat Sheet Series, Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html): OWASP Cheat Sheet Series, Authentication Cheat Sheet, read 4 October 2026. Authentication and Error Messages, Protect Against Automated Attacks, Account Lockout, CAPTCHA, Require Re-authentication for Sensitive Features. Changing A User's Registered Email Address, read 1 December 2026.
 - [OWASP Cheat Sheet Series, Credential Stuffing Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Credential_Stuffing_Prevention_Cheat_Sheet.html): OWASP Cheat Sheet Series, Credential Stuffing Prevention Cheat Sheet, read 4 October 2026. Multi-Factor Authentication, Alternative Defenses, IP Mitigation and Intelligence, Notify users about unusual security events.
 - [OWASP Cheat Sheet Series, Forgot Password Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html): OWASP Cheat Sheet Series, Forgot Password Cheat Sheet, read 4 October 2026. Introduction, Forgot Password Request, User Resets Password, General Security Practices, Account Lockout.
 - [OWASP Cheat Sheet Series, Multifactor Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html): OWASP Cheat Sheet Series, Multifactor Authentication Cheat Sheet, read 4 October 2026. Introduction, Advantages, Quick Recommendations, Changing MFA Factors.
@@ -662,7 +664,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | authn-03 | Medium | `user_auth_endpoints` | **Login, reset and registration answer the same for known and unknown accounts** The status, body, headers and work are the same, and an unknown username reaches the 429 after the same number of failures as a real one. |
 | authn-04 | High | `user_auth_endpoints` | **Lockout is temporary and bounded, and refused attempts do not extend it** The longest lock is a chosen value, attempts refused during a lock are not counted, a correct sign-in clears the count, and a locked user can still reset the password. |
 | authn-05 | Critical | `user_auth_endpoints` | **Reset tokens are random, single use, short-lived and bound to one account** They come from a cryptographic generator, only a hash is stored, failed attempts are limited by source without locking the account, and a successful reset ends existing sessions and notifies the user. |
-| authn-06 | High | `user_auth_endpoints` | **Changing the sign-in address, password or second factor requires re-authentication** A valid session alone is refused, the current password or second factor is checked, and the previous address is notified of the change. |
+| authn-06 | High | `user_auth_endpoints` | **Changing the sign-in address, password or second factor requires re-authentication** A valid session alone is refused, the current password or second factor is checked, the previous address is notified of the change, and a new address takes effect only after it confirms. |
 | authn-07 | High | `user_auth_endpoints` | **Passwords are stored with a salted password hashing scheme at published parameters** Argon2id, scrypt or PBKDF2 at the settings the Password Storage Cheat Sheet gives, a random salt per user, and no fast or unsalted hash anywhere, including old accounts. |
 | authn-08 | High | `user_auth_endpoints` | **New passwords are checked against a blocklist and a minimum length** The whole password is compared with common, breached and service-specific values, the reason for a refusal is shown, and there are no character-type rules or scheduled changes. |
 | authn-09 | Medium | `user_auth_endpoints` | **Authentication failures, lockouts and resets are logged and alerted on** The alerts cover one source failing across many accounts and many sources failing against one account, and a user is told when their password was right and the second factor was not. |
