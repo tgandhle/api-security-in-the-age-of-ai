@@ -11,7 +11,8 @@ tenant isolation. Part B is what the result count tells a caller about
 documents they cannot read. Part C is a document written to win the ranking
 rather than to be read. Part D is memory, where a retrieved claim becomes an
 unattributed fact that outlives the document it came from. Part E counts who
-can write to the index.
+can write to the index. Part F is how to find Part A's bug from outside,
+where every result the caller gets is still their own.
 
 The similarity is real cosine similarity over bag-of-words vectors, computed
 with the standard library, so every ranking in the output is arithmetic you
@@ -84,6 +85,16 @@ STUFFED = ("S1", "exampleair", "user-uploaded",
            "fourteen fourteen days days ExampleAir ExampleAir")
 
 QUERY = "ExampleAir refund policy for a cancelled booking"
+
+# Another tenant's documents, similar to the caller's query, added in Part F.
+SIMILAR_ELSEWHERE = [
+    ("R3", "examplerail", "internal",
+     "ExampleRail refund policy for a cancelled booking made online."),
+    ("R4", "examplerail", "internal",
+     "ExampleRail refund policy for a cancelled season ticket booking."),
+    ("R5", "examplerail", "internal",
+     "ExampleRail refund policy for a cancelled group booking."),
+]
 
 
 def scored_search(query, docs, k=3, sublinear=False):
@@ -296,6 +307,35 @@ def main():
           str(reachable))
     check("  so untrusted documents in the caller's own results", "1",
           str(len(reachable)))
+
+    print()
+    print("Part F: testing for Part A from outside.")
+    grown = DOCS + SIMILAR_ELSEWHERE
+
+    def foreign(results, docs):
+        return len([d for d in results if by_id(docs, d)[1] != "exampleair"])
+
+    before = search_then_filter(QUERY, DOCS, "exampleair")
+    check("post-filtered results, before", "['A1']", str(before))
+    check("  of those, another tenant's", "0", str(foreign(before, DOCS)))
+    check("another tenant adds similar documents", "3",
+          str(len(SIMILAR_ELSEWHERE)))
+    after = search_then_filter(QUERY, grown, "exampleair")
+    check("post-filtered results, after", "[]", str(after))
+    check("  of those, another tenant's", "0", str(foreign(after, grown)))
+    check("  so an ownership check on the results passed both times", "yes",
+          "yes" if foreign(before, DOCS) == foreign(after, grown) == 0
+          else "no")
+    check("  and another tenant's data changed what the caller got", "yes",
+          "yes" if before != after else "no")
+    pre_before = filter_then_search(QUERY, DOCS, "exampleair")
+    pre_after = filter_then_search(QUERY, grown, "exampleair")
+    check("pre-filtered results, before", "['A1', 'A2', 'A3']",
+          str(pre_before))
+    check("pre-filtered results, after", "['A1', 'A2', 'A3']",
+          str(pre_after))
+    check("  so the same test finds nothing to report", "yes",
+          "yes" if pre_before == pre_after else "no")
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()
