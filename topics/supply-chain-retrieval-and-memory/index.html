@@ -45,6 +45,7 @@
 <p>Checks 3 to 11 of the lab run both. Unfiltered, the top three for ExampleAir's own query are their refund policy, ExampleBus's refund policy, and ExampleRail's refund desk document. <a href="../../glossary/index.html#post-filtering">Post-filtering</a> that result leaves one document. The caller asked for three and received one, and the two that were removed are gone from the response with no record of what they were.</p>
 <p>Pre-filtering returns three ExampleAir documents, two of which the post-filtered version never showed at all, because other tenants' documents had taken their places in the ranking. So post-filtering is worse in two directions at once: it leaks the existence of other tenants' content through the missing slots, and it withholds the caller's own documents by letting other tenants outrank them.</p>
 <p>OWASP's mitigation names the shape directly: "Enforce tenant scoping inside the index query, not as a post-retrieval filter". Inside the index query means the store knows, not the code that reads the store's output.</p>
+<p>From outside, this bug is easy to miss. Every result the caller gets is still their own, so a test that only checks who owns each result passes. Part F, checks 48 to 57, is a test that does find it: run the caller's query, add documents similar to it in another tenant, and run the query again. With post-filtering, three ExampleRail documents push ExampleAir's own refund policy out of ExampleAir's results, and no ExampleRail document ever appears. With pre-filtering, the results do not change. If another tenant's data can change what a caller gets, the filter is on the result, not the corpus.</p>
 </div>
 
 <h3>A count is an answer</h3>
@@ -139,6 +140,7 @@
 <ul>
 <li>The retrieval code path, showing the tenant restriction applied to the corpus rather than to the result.</li>
 <li>A test that a query crafted against another tenant's document returns nothing and reports nothing.</li>
+<li>A test that adds documents similar to a caller's query in another tenant and shows the caller's results do not change.</li>
 <li>Every number in a retrieval response, with where in the pipeline it is computed.</li>
 <li>The origin field on each document, and the ingestion step that sets it.</li>
 <li>The list of routes that can write to the index, with who can use each one.</li>
@@ -220,6 +222,18 @@ Part E: who can put a document in the index.
 46.   of those, ones this tenant's query reaches             ['S1']
 47.   so untrusted documents in the caller's own results     1
 
+Part F: testing for Part A from outside.
+48. post-filtered results, before                            ['A1']
+49.   of those, another tenant's                             0
+50. another tenant adds similar documents                    3
+51. post-filtered results, after                             []
+52.   of those, another tenant's                             0
+53.   so an ownership check on the results passed both times yes
+54.   and another tenant's data changed what the caller got  yes
+55. pre-filtered results, before                             ['A1', 'A2', 'A3']
+56. pre-filtered results, after                              ['A1', 'A2', 'A3']
+57.   so the same test finds nothing to report               yes
+
 all lab checks passed</code></pre>
 <div class="prose">
 <p>Checks 5 to 11 are the module's first point, and the thing to notice is that post-filtering fails in both directions at once. The caller receives one document instead of three, which tells them something was removed, and two of their own documents never appeared because other tenants' content outranked them. Pre-filtering fixes both, because the documents the caller may not read were never candidates.</p>
@@ -227,13 +241,14 @@ all lab checks passed</code></pre>
 <p>Checks 22 to 26 test the obvious fix, damping repeated terms, and it fails. The stuffed document stays above the real policy: the margin narrows from 0.08 to 0.06 (0.081 to 0.055 before rounding; the two-decimal scores above subtract to 0.09 and 0.06) and the order is unchanged, because that document has only eight distinct terms and four of them are query terms. Checks 29 and 30 show what does work, and it is not a ranking change: restrict the caller's own documents to those of internal origin and the real policy is first again.</p>
 <p>Check 28 is the one to take to a design discussion about tenant isolation. The stuffed document was uploaded into ExampleAir's own tenant, so pre-filtering keeps it. Isolation answers "whose documents can I see" and says nothing about "who wrote the ones I can".</p>
 <p>Checks 38 to 40 close it. The poisoned document is deleted and its claim is still in memory with no source attached. The store that kept provenance still holds the claim too, and still will not use it.</p>
+<p>Checks 48 to 57 are the test to run against a system whose code you cannot read. Adding three ExampleRail documents empties ExampleAir's post-filtered results, and checks 49 and 52 show why nobody notices: before and after, none of the caller's results belong to another tenant. The same three documents leave the pre-filtered results exactly as they were.</p>
 <p><strong>Try next:</strong></p>
 <ul>
-<li>Change <code>filter_then_search</code> to search the whole corpus and rerun. Five checks fail (8, 10, 11, 27 and 29), and they are the ones that make the index multi-tenant.</li>
+<li>Change <code>filter_then_search</code> to search the whole corpus and rerun. Eight checks fail (8, 10, 11, 27, 29, 55, 56 and 57), and they are the ones that make the index multi-tenant. Check 56 is the test from Part F catching it: the caller's results become <code>['R5', 'R3', 'R4']</code>.</li>
 <li>Add a second stuffed document to <code>poisoned</code> and tune it against the damped ranking. The run exits 1 as soon as it is there, because the lab's counts and rankings no longer match: 14 checks fail when its text is the query itself. Checks 23 to 25 are the ones to watch. Time how long it takes to beat.</li>
 <li>Change the default <code>trusted_origins</code> in <code>Memory.usable</code> to include <code>vendor</code>. Nothing changes, because neither memory was written from a vendor document. Add a third write, from <code>A3</code>, and the run exits 1: five checks fail (31, 32, 33, 34, 36), and check 32 goes from <code>1</code> to <code>2</code>. Then decide whether your vendor's documents should inform a decision.</li>
-<li>Add a document with an origin your organisation actually has, such as a scraped public page, and work out which of the five parts changes. The run exits 1, and the checks it lists are the answer.</li>
-<li>For a retrieval system you run: find where the permission filter is applied. If it is applied to the result, you have this module's finding.</li>
+<li>Add a document with an origin your organisation actually has, such as a scraped public page, and work out which of the six parts changes. The run exits 1, and the checks it lists are the answer.</li>
+<li>For a retrieval system you run: find where the permission filter is applied. If it is applied to the result, you have this module's finding. If you cannot read the code, run Part F's test against it in a test environment, with two tenants you control.</li>
 </ul>
 </div>
 
@@ -279,7 +294,7 @@ all lab checks passed</code></pre>
 <details class="exercise-answers"><summary>Every option, and why</summary>
 <ul>
 <li data-option="a">Six is not enough here. The whole corpus ranks as <code>['A1', 'B1', 'R2', 'R1', 'B2', 'A2', 'A3']</code>, so <code>A3</code> is seventh of seven and the cut at six removes it before the tenant filter runs.</li>
-<li data-option="b">Correct. Exit 1, four failures. Check 8 goes from <code>['A1', 'A2', 'A3']</code> to <code>['A1', 'A2']</code>, check 9 from <code>3</code> to <code>2</code>, check 10 from <code>['A2', 'A3']</code> to <code>['A2']</code>, and check 27 from <code>['S1', 'A1', 'A2']</code> to <code>['S1', 'A1']</code>. Over-fetching is still ranking first and filtering second. It only moves the point where other tenants' documents push the caller's own out, and how many get pushed out now depends on what the other tenants have stored. Check <code>ret-01</code> in the <a href="#reference">Reference</a> layer asks for the filter on the corpus, and a bigger <code>k</code> is not that.</li>
+<li data-option="b">Correct. Exit 1, seven failures. Check 8 goes from <code>['A1', 'A2', 'A3']</code> to <code>['A1', 'A2']</code>, check 9 from <code>3</code> to <code>2</code>, check 10 from <code>['A2', 'A3']</code> to <code>['A2']</code>, and check 27 from <code>['S1', 'A1', 'A2']</code> to <code>['S1', 'A1']</code>. Checks 55 to 57 fail too: check 55 prints <code>['A1', 'A2']</code>, and once the three ExampleRail documents are added, check 56 prints <code>['A1']</code>. Over-fetching is still ranking first and filtering second. It only moves the point where other tenants' documents push the caller's own out, and how many get pushed out depends on what the other tenants have stored, which is what checks 55 and 56 measure. Check <code>ret-01</code> in the <a href="#reference">Reference</a> layer asks for the filter on the corpus, and a bigger <code>k</code> is not that.</li>
 <li data-option="c">That is the output if the tenant test is removed altogether. This edit keeps the test, so no other tenant's document is returned. The caller's own are what go missing.</li>
 <li data-option="d">Check 5 keeps one of the top three. This edit keeps what belongs to the caller in the top six, and <code>A2</code> is sixth, so it survives.</li>
 </ul>
@@ -317,7 +332,7 @@ all lab checks passed</code></pre>
 </div>
 <pre><code>trusted_only = [d for d in poisoned if d[0] != "S1"]</code></pre>
 <fieldset><legend>What does the run print differently?</legend>
-<label><input type="radio" name="ret-x3" value="a"> Nothing. All 47 checks pass.</label>
+<label><input type="radio" name="ret-x3" value="a"> Nothing. All 57 checks pass.</label>
 <label><input type="radio" name="ret-x3" value="b"> Check 29 becomes <code>['S1', 'A1', 'A2']</code>.</label>
 <label><input type="radio" name="ret-x3" value="c" data-correct="true"> Check 29 becomes <code>['A1', 'A2', 'A3']</code>, because <code>A3</code> is now a candidate.</label>
 <label><input type="radio" name="ret-x3" value="d"> Check 45 becomes <code>['A3', 'B2']</code>.</label>
@@ -341,7 +356,7 @@ all lab checks passed</code></pre>
 </div>
 <pre><code>self.items.append({"claim": claim, "source": doc_id})</code></pre>
 <fieldset><legend>What does the run print differently?</legend>
-<label><input type="radio" name="ret-x4" value="a"> Nothing. The source id is still recorded, so all 47 checks pass.</label>
+<label><input type="radio" name="ret-x4" value="a"> Nothing. The source id is still recorded, so all 57 checks pass.</label>
 <label><input type="radio" name="ret-x4" value="b"> Check 32 drops from <code>1</code> to <code>0</code>. With no origin, neither claim can be trusted.</label>
 <label><input type="radio" name="ret-x4" value="c" data-correct="true"> Check 32 goes from <code>1</code> to <code>2</code>, and the run stops with a traceback before check 36.</label>
 <label><input type="radio" name="ret-x4" value="d"> Only check 36 changes, to <code>[]</code>, the same as check 37.</label>
@@ -352,7 +367,7 @@ all lab checks passed</code></pre>
 <ul>
 <li data-option="a">The source id is recorded and nothing reads it. <code>Memory.usable</code> judges a claim by its origin, and the origin is what this edit removed.</li>
 <li data-option="b">That would be the safe failure, and it is not what the code does. <code>Memory.usable</code> returns any claim that has no origin, because it has nothing to judge it by.</li>
-<li data-option="c">Correct. Exit 1. Check 32 goes from <code>1</code> to <code>2</code>, and check 33 from <code>['Refunds are issued within fourteen days.']</code> to <code>['Refunds are issued within fourteen days.', 'Refunds require a refund desk visit.']</code>. Checks 34 and 35 print as before, then the run ends with <code>KeyError: 'origin'</code> and checks 36 to 47 never print. A memory that records a source and no origin behaves exactly like one that records nothing: the claim from the stuffed document is usable. Check <code>ret-05</code> in the <a href="#reference">Reference</a> layer asks for the source document and the origin, both, on every write.</li>
+<li data-option="c">Correct. Exit 1. Check 32 goes from <code>1</code> to <code>2</code>, and check 33 from <code>['Refunds are issued within fourteen days.']</code> to <code>['Refunds are issued within fourteen days.', 'Refunds require a refund desk visit.']</code>. Checks 34 and 35 print as before, then the run ends with <code>KeyError: 'origin'</code> and checks 36 to 57 never print. A memory that records a source and no origin behaves exactly like one that records nothing: the claim from the stuffed document is usable. Check <code>ret-05</code> in the <a href="#reference">Reference</a> layer asks for the source document and the origin, both, on every write.</li>
 <li data-option="d">Check 37 reads the origin with <code>.get</code> and tolerates its absence. Check 36 indexes it directly, so it raises instead of printing <code>[]</code>, and checks 32 and 33 have already changed by then.</li>
 </ul>
 </details>
