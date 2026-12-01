@@ -600,7 +600,7 @@
             "37-B4": "Treat an invalid assertion as a refusal, although the profile says only that it should be discarded. Refuse unsolicited responses unless a named partner needs them.",
             "37-B5": "Allow 180 seconds of clock skew. Keep used assertion IDs until the delivery window plus the skew has passed, in a store all servers share.",
             "37-B6": "Send a random handle as RelayState and look the destination up in the session.",
-            "37-B7": "Create the service provider's own session and do not keep the assertion. No resource API accepts an assertion. An authorization server's token endpoint that takes one under RFC 7522 refuses a second use, although RFC 7522 only allows that.",
+            "37-B7": "Create the service provider's own session and do not keep the assertion. No resource API accepts an assertion. An authorization server's token endpoint that takes one under RFC 7522 refuses a second use, although RFC 7522 only allows that. The access token names the account that the issuer and NameID select together, as the session does.",
             "37-B8": "Use a maintained SAML library with its strict options on, and run the negative tests in section 6 against it.",
             "37-O1": "Accepting unsolicited responses from one identity provider, with the one-time cache in place and RelayState validated.",
             "37-O2": "Requiring a signature on both the response and the assertion, where a partner's profile asks for it.",

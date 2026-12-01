@@ -116,6 +116,7 @@ TOKEN_LIFETIME = 300        # access token lifetime
 
 IDP = "https://idp.exampleair.example"
 ROGUE_IDP = "https://idp.attacker.example"
+RAIL_IDP = "https://idp.examplerail.example"
 PORTAL = "https://staff.exampleair.example/saml"
 PORTAL_ACS = "https://staff.exampleair.example/saml/acs"
 PORTAL_TEST_ACS = "https://staff-test.exampleair.example/saml/acs"
@@ -132,9 +133,9 @@ BEARER = "urn:oasis:names:tc:SAML:2.0:cm:bearer"
 EVIL_URL = "https://staff.exampleair.example.attacker.example/"
 DOCTYPE = "<!" + "DOCTYPE"
 
-ROSTERS = {"alice": ["FRA-0612", "FRA-0613"], "mallory": ["LIS-0612"]}
 # An account is selected by the identity provider and the NameID together.
 ACCOUNTS = {(IDP, "alice"): "acct-alice", (IDP, "mallory"): "acct-mallory"}
+ROSTERS = {"acct-alice": ["FRA-0612", "FRA-0613"], "acct-mallory": ["LIS-0612"]}
 
 RESULTS = []
 CHECKS = 0
@@ -557,10 +558,14 @@ class AuthorizationServer:
         if not self.cache.first_use(facts["id"], facts["window"] + SKEW,
                                     now):
             return refuse("assertion already used")
+        # The same rule as the portal's session: issuer and NameID together.
+        account = ACCOUNTS.get((facts["issuer"], facts["name_id"]))
+        if account is None:
+            return refuse("no account for this issuer and NameID")
 
         access_token = secrets.token_urlsafe(32)
         self.tokens[access_token] = {
-            "active": True, "sub": facts["name_id"], "aud": audience,
+            "active": True, "sub": account, "aud": audience,
             "client_id": client_id, "exp": now + TOKEN_LIFETIME}
         return {"access_token": access_token, "token_type": "Bearer",
                 "expires_in": TOKEN_LIFETIME}
@@ -579,8 +584,8 @@ class RostersApi:
         self.authorization_server = authorization_server
         self.idp_key = idp_key          # only the naive handler uses it
 
-    def answer(self, user):
-        return "200 %s: %d rosters" % (user, len(ROSTERS.get(user, [])))
+    def answer(self, account):
+        return "200 %s: %d rosters" % (account, len(ROSTERS.get(account, [])))
 
     def get(self, bearer):
         """Accepts one thing: an access token the authorization server
@@ -598,7 +603,9 @@ class RostersApi:
             reader = NaiveServiceProvider(None, None, {IDP: self.idp_key},
                                           None)
             problem, name_id = reader.read(bearer)
-            return "401 invalid_token" if problem else self.answer(name_id)
+            if problem:
+                return "401 invalid_token"
+            return self.answer(ACCOUNTS.get((IDP, name_id)))
         return self.get(bearer)
 
 
@@ -945,7 +952,7 @@ def main():
     section("Part J: an assertion presented to the API.")
 
     record("Alice's assertion sent to the rosters API as a bearer: naive API",
-           "200 alice: 2 rosters", api.naive_get(alice_response))
+           "200 acct-alice: 2 rosters", api.naive_get(alice_response))
     record("  the API that accepts only access tokens issued for it",
            "401 invalid_token", api.get(alice_response))
 
@@ -967,7 +974,7 @@ def main():
            ["access_token", "expires_in", "token_type"], sorted(granted))
     access_token = granted.get("access_token", "")
     record("  the rosters API, given that access token",
-           "200 alice: 2 rosters", api.get(access_token))
+           "200 acct-alice: 2 rosters", api.get(access_token))
     again = authorization_server.token(PORTAL_CLIENT, portal_secret, for_as,
                                        ROSTERS_API)
     record("  the same assertion offered a second time",
@@ -1061,6 +1068,19 @@ def main():
     record("token endpoint: one assertion used, then again 400 s later",
            ["access token issued", "invalid_grant: assertion already used"],
            [used_once, used_twice])
+    rail = IdentityProvider(RAIL_IDP, clock)
+    both = AuthorizationServer({IDP: idp.key, RAIL_IDP: rail.key}, clock)
+    both_secret = both.register(PORTAL_CLIENT, [ROSTERS_API])
+    replies = [both.token(PORTAL_CLIENT, both_secret,
+                          source.assertion_for("alice", AS, TOKEN_ENDPOINT),
+                          ROSTERS_API) for source in (rail, idp)]
+    record("a second trusted IdP asserts its own alice: token endpoint",
+           "invalid_grant: no account for this issuer and NameID",
+           "%s: %s" % (replies[0].get("error"),
+                       replies[0].get("error_description")))
+    record("  the home IdP's alice there, then the rosters API",
+           "200 acct-alice: 2 rosters",
+           RostersApi(both, idp.key).get(replies[1].get("access_token", "")))
 
     width = max(len(label) for label, _, _ in RESULTS if label is not None)
     for label, expected, actual in RESULTS:
