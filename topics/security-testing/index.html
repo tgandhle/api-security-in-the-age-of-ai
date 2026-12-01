@@ -345,7 +345,7 @@ Part E: the fixed build, and what the harness cannot see.
 45. v3: functional tests passed, of 8                                 8
 
 Part F: every finding as a regression record, on v1, v2, v3.
-46. REG-01 bola-02, 1 request, expect 404                             ['fail', 'pass', 'pass']
+46. REG-01 bola-02, 1 request, expect 404, then confirm               ['fail', 'pass', 'pass']
 47. REG-02 prop-02, 1 request, expect 403                             ['fail', 'pass', 'pass']
 48. REG-03 ctr-07, 1 request, expect 400                              ['fail', 'pass', 'pass']
 49. REG-04 cfg-01, 1 request, expect 400                              ['fail', 'pass', 'pass']
@@ -362,7 +362,7 @@ all 54 lab checks passed</code></pre>
 <p>Checks 19 to 28 are the generated inputs: 69 that must be refused and 7 that must be accepted. Five are accepted that should not be, two get a 500, and the same two show a file path. Check 27 groups them into three findings. Check 28 is the read-back that turns "the API accepted an extra property" into "a customer set their own tier".</p>
 <p>Checks 29 to 34 are the inventory. Seventy requests, eight that answer, one that the description does not list and one that the description lists and nothing answers. Check 34 is the lab checking itself: the harness reported the six planted flaws and nothing else, so a false positive would fail the lab.</p>
 <p>Checks 35 to 45 are the limit. On v2 the harness reports nothing and the functional suite still passes. Checks 38 and 39 are the detection test: 27 refusals received, 27 events logged. Then checks 40 and 41: the build with no findings refunds one booking twice. Check 42 is the same two requests on v3.</p>
-<p>Checks 46 to 54 replay each finding as a stored record on all three builds. REG-07 is the only one that still fails on v2.</p>
+<p>Checks 46 to 54 replay each finding as a stored record on all three builds. REG-07 is the only one that still fails on v2. REG-01 does what its re-test row says: after <code>cust-b</code>'s <code>DELETE</code> is refused with <code>404</code>, the owner reads the booking and it must still be <code>confirmed</code>. A build that cancels the booking and then answers <code>404</code> passes a record that checks the status alone. With the extra read, REG-01 fails on it.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Put the debug route back into the fixed build: change <code>V2 = Build("v2", ("refund-twice",))</code> to <code>V2 = Build("v2", ("refund-twice", "debug-route"))</code>. Three checks fail and the lab exits 1. Check 36 lists <code>GET /debug/config: not in the description</code>, check 51 shows REG-06 failing on v2, and check 53 becomes <code>[7, 2, 0]</code>. This is the regression suite doing its job: a flaw that was fixed came back, and two independent tests say so.</li>
