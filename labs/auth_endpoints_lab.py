@@ -25,7 +25,8 @@ printed, so the output is the same on every run.
           the first try. A second factor does.
   Part D  reset tokens that are random, single use, short-lived and bound to
           one account.
-  Part E  re-authentication for an email change, and password storage.
+  Part E  re-authentication and confirmation for an email change, and
+          password storage.
   Part F  the legitimate user still gets in, and what an attacker can do with
           the lockout is bounded.
 
@@ -35,7 +36,7 @@ Deliberate simplifications, so nothing here is mistaken for production code:
     the lab finishes quickly. The lesson page gives the published figures.
   * hashlib.pbkdf2_hmac needs a Python built with OpenSSL. Where it is
     missing (the in-browser Python this course uses is one such build), the
-    lab uses the same function written with the hmac module. Check 50
+    lab uses the same function written with the hmac module. Check 56
     compares the two wherever both exist.
   * FixedAuth.migrate takes a plaintext password so that the fixed service
     can start with the same accounts as the vulnerable one. A real migration
@@ -222,6 +223,7 @@ class VulnerableAuth:
 class FixedAuth:
     FAILED = Resp(401, "invalid credentials")
     RESET_SENT = Resp(200, "if that address has an account, a reset message was sent")
+    CHANGE_SENT = Resp(200, "if that address can be used, a confirmation link was sent to it")
 
     def __init__(self, clock):
         self.clock = clock
@@ -231,6 +233,7 @@ class FixedAuth:
         self.notices = collections.defaultdict(list)   # email -> messages to the owner
         self.reset_tokens = {}   # SHA-256 of token -> {"email", "expires"}
         self.reset_sent = collections.defaultdict(list)  # email -> times a message went out
+        self.address_changes = {}  # SHA-256 of token -> {"email", "new_email", "expires"}
         self.by_account = {}     # submitted username -> {"fails", "until"}
         self.by_source = {}      # source -> times of recent failures
         self.locks = []          # every lock duration issued, in seconds
@@ -359,8 +362,39 @@ class FixedAuth:
         if current_password is None or not self._verify(self.users[email], current_password):
             self._failure(email, source)
             return self.FAILED
+        if new_email in self.users:
+            # Another account signs in with that address. No link goes there,
+            # its owner is told, and the requester hears the same answer.
+            self.notices[new_email].append(
+                "someone asked to move another account to this address; nothing changed")
+            return self.CHANGE_SENT
+        for key in [k for k, v in self.address_changes.items() if v["email"] == email]:
+            del self.address_changes[key]      # a new request replaces the old one
+        token = secrets.token_urlsafe(32)
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        self.address_changes[digest] = {"email": email, "new_email": new_email,
+                                        "expires": self.clock.now + RESET_TTL}
+        self.outbox[new_email].append(token)   # the change waits for the new address
+        self.notices[email].append(
+            "a change of your sign-in address to " + new_email + " was requested")
+        return self.CHANGE_SENT
+
+    def confirm_email(self, token, source):
+        blocked = self._throttled(None, source)
+        if blocked:
+            return blocked
+        digest = hashlib.sha256(str(token).encode()).hexdigest()
+        entry = self.address_changes.get(digest)
+        if entry is None or self.clock.now >= entry["expires"]:
+            self._failure(None, source)
+            return Resp(401, "invalid or expired confirmation link")
+        del self.address_changes[digest]       # single use
+        email, new_email = entry["email"], entry["new_email"]
+        if new_email in self.users or email not in self.users:
+            return Resp(409, "that address can no longer be used")
         self.users[new_email] = self.users.pop(email)
-        self.sessions[session] = new_email
+        for sid in [s for s, owner in self.sessions.items() if owner == email]:
+            self.sessions[sid] = new_email
         self.notices[email].append("your sign-in address was changed to " + new_email)
         return Resp(200, "email changed")
 
@@ -574,10 +608,26 @@ def main():
     session = f.login(ben, pw[ben], owner).session
     record("email change with a stolen session and no password", "401 invalid credentials",
            show(f.change_email(session, "mal@attacker.example", None, attacker)))
-    record("  with the session and the current password", "200 email changed",
+    record("  with the session and the current password",
+           "200 if that address can be used, a confirmation link was sent to it",
            show(f.change_email(session, "ben@work.example", pw[ben], owner)))
     record("  messages waiting at ben's old address",
-           ["your sign-in address was changed to ben@work.example"], f.notices[ben])
+           ["a change of your sign-in address to ben@work.example was requested"],
+           list(f.notices[ben]))
+    record("  ben opens the link sent to ben@work.example", "200 email changed",
+           show(f.confirm_email(f.outbox["ben@work.example"][-1], owner)))
+    record("  and signs in with the new address", 200,
+           f.login("ben@work.example", pw[ben], owner).status)
+    session = f.login(mal, pw[mal], attacker).session
+    record("mal, with his own password, asks to move to chen's address",
+           "200 if that address can be used, a confirmation link was sent to it",
+           show(f.change_email(session, chen, pw[mal], attacker)))
+    record("  links sent to chen's address", 0, len(f.outbox[chen]))
+    record("  chen still signs in with her own password", 200,
+           f.login(chen, pw[chen], owner).status)
+    record("  messages waiting for chen",
+           ["someone asked to move another account to this address; nothing changed"],
+           f.notices[chen])
     record("registering with Password1!",
            "400 password is on the blocklist of common or expected values",
            show(f.register("gia@guest.example", "Password1!")))

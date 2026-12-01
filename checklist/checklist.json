@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "c562eabb4f82b0cc",
+  "data_version": "18f8a6d55c023d02",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -1374,7 +1374,7 @@
       "id": "authn-06",
       "severity": "High",
       "title": "Changing the sign-in address, password or second factor requires re-authentication",
-      "detail": "A valid session alone is refused, the current password or second factor is checked, and the previous address is notified of the change.",
+      "detail": "A valid session alone is refused, the current password or second factor is checked, the previous address is notified of the change, and a new address takes effect only after it confirms.",
       "lesson": "Attacks on authentication endpoints",
       "lesson_path": "topics/authentication-endpoints/index.html#reference",
       "applicability": {
