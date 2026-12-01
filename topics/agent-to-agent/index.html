@@ -138,6 +138,7 @@
 <li>The webhook host allowlist, plus evidence that the resolved address is checked at send time and not only at configuration time.</li>
 <li>A 2xx and a rejection captured from your own webhook, showing signature, freshness, token, expected task and replay checks each firing.</li>
 <li>A test that a notification with a valid signature, a fresh timestamp and the right token is refused when its task id is not one your client created.</li>
+<li>A test that a notification for one of your tasks, correctly signed and fresh, is refused when it carries the token of another of your tasks.</li>
 <li>Whether the public agent card contains anything you would not publish, and if so, what moved to the extended card.</li>
 </ul>
 </div>
@@ -209,7 +210,7 @@ Part E: the notification arriving at the client's webhook.
 43.   the same notification again                            reject: already handled
 44. an unsigned POST from anyone                             reject: signature does not verify
 45. signed with another key                                  reject: signature does not verify
-46. correctly signed, wrong task token                       reject: token does not match this task
+46. correctly signed, task-7782 with task-7781's token       reject: token does not match this task
 47. correctly signed, captured an hour ago                   reject: outside the freshness window
 48. correctly signed, fresh, our token, a task we never created reject: not a task this client created
 49.   the same, naming a task we did create                  accept: task-7782
