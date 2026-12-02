@@ -12,7 +12,7 @@ Scope: API keys, request signing, OAuth, JWT and JWKS, sender-constrained tokens
 | 3 | Asymmetric request signing | 18 | 8 |
 | 4 | OAuth basics | 18 | 8 |
 | 5 | JWT validation | 15 | 8 |
-| 6 | JWKS, revocation and introspection | 21 | 8 |
+| 6 | JWKS, revocation and introspection | 22 | 9 |
 | 7 | Sender-constrained tokens: mTLS and DPoP | 15 | 8 |
 | 8 | Workload and agent identity lifecycle | 16 | 8 |
 | 19 | Delegation and token exchange | 22 | 8 |
@@ -348,7 +348,8 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **06-B6** Set a hard limit on staleness. Once the last successful load is as old as the limit, serve no key from the set and reject every token with a distinct reason until a refresh succeeds, still retrying at the back-off rate. This fails closed: a removed key cannot outlast the limit, and a longer outage of the key endpoint rejects every caller.
 - **06-B7** Run the scheduled refresh from a background task as well as on requests, with the same back-off, so the last successful load stays within about one maximum age on an API with no traffic. An outage then starts with at least the staleness limit less one maximum age still to run. The cost is one fetch per maximum age from every verifier instance, whatever the traffic. It does not shorten the worst case for a removed key during an outage.
 - **06-B8** Reject a kid that matches more than one eligible key rather than selecting by array order, and report it as an issuer fault.
-- **06-B9** State the revocation bound as a sum of the token lifetime and every cache TTL on the path, and test it by disabling an account and timing the result.
+- **06-B9** Cache keys per issuer, and select a key only from the set of the issuer the token names.
+- **06-B10** State the revocation bound as a sum of the token lifetime and every cache TTL on the path, and test it by disabling an account and timing the result.
 
 ### Alternatives (Option)
 
@@ -385,6 +386,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | jwks-06 | Medium | `(jwt OR oauth)` | **The revocation bound is documented as a sum and measured end to end** Token lifetime plus key cache age plus introspection cache TTL plus any gateway cache. During a key endpoint outage the key cache term can grow as far as the staleness limit, after which every token is rejected. Disable an account and time how long requests keep succeeding. |
 | jwks-07 | High | `oauth` | **Introspection caching states its blind window** A cached response is not used beyond its exp. The window during which a revoked token still works is written down and accepted. |
 | jwks-08 | High | `jwt` | **Key set retrieval is over TLS with certificate validation, and failures are alerted** A key endpoint that has been unreachable for longer than the maximum age is a security event, not just a latency blip. |
+| jwks-09 | High | `jwt` | **Keys are cached and selected per issuer** Where more than one issuer is trusted, the kid is looked up only in the key set of the issuer the token names. Test it with a token one issuer signs that names the other. |
 
 ## Module 7: Sender-constrained tokens: mTLS and DPoP
 

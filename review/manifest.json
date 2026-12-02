@@ -225,7 +225,8 @@
             "06-B6": "Set a hard limit on staleness. Once the last successful load is as old as the limit, serve no key from the set and reject every token with a distinct reason until a refresh succeeds, still retrying at the back-off rate. This fails closed: a removed key cannot outlast the limit, and a longer outage of the key endpoint rejects every caller.",
             "06-B7": "Run the scheduled refresh from a background task as well as on requests, with the same back-off, so the last successful load stays within about one maximum age on an API with no traffic. An outage then starts with at least the staleness limit less one maximum age still to run. The cost is one fetch per maximum age from every verifier instance, whatever the traffic. It does not shorten the worst case for a removed key during an outage.",
             "06-B8": "Reject a kid that matches more than one eligible key rather than selecting by array order, and report it as an issuer fault.",
-            "06-B9": "State the revocation bound as a sum of the token lifetime and every cache TTL on the path, and test it by disabling an account and timing the result.",
+            "06-B9": "Cache keys per issuer, and select a key only from the set of the issuer the token names.",
+            "06-B10": "State the revocation bound as a sum of the token lifetime and every cache TTL on the path, and test it by disabling an account and timing the result.",
             "06-O1": "Use introspection or a denylist at the resource server when the revocation bound must be shorter than the token lifetime. The cost is a live dependency on the authorization server.",
             "06-O2": "Serve the stale key set with a much longer limit, or none, where rejecting every caller is the worse failure and the path to the key endpoint is hard for an attacker to block. The cost is that a removed key verifies for as long as the endpoint is unreachable. Write that into the revocation bound and alert on the outage.",
             "06-O3": "Use short token lifetimes instead, accepting that the bound cannot go below one lifetime and that the authorization server sees more traffic."
@@ -238,7 +239,8 @@
             "jwks-05",
             "jwks-06",
             "jwks-07",
-            "jwks-08"
+            "jwks-08",
+            "jwks-09"
           ],
           "sources": [
             "https://www.rfc-editor.org/rfc/rfc7517",
