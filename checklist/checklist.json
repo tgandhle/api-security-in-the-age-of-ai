@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "f2d8d9718cdd1cb9",
+  "data_version": "0eeebcaa1778ed16",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -12,7 +12,7 @@
   "rubric_version": "3.1",
   "applicability_model_version": "3",
   "counts": {
-    "Critical": 70,
+    "Critical": 71,
     "High": 171,
     "Medium": 92
   },
@@ -1040,6 +1040,22 @@
           ]
         },
         "reason": "Document origin at ingestion is recorded for the store whose content is given to a model, so the item needs retrieval or memory."
+      }
+    },
+    {
+      "id": "ret-10",
+      "severity": "Critical",
+      "title": "Memory is scoped to the tenant it was written for",
+      "detail": "A memory written while serving one tenant is returned only to that tenant. Origin does not decide this: another tenant's internal claim is trusted and still not yours. Test it with two tenants sharing one store.",
+      "lesson": "Supply chain, retrieval, and memory",
+      "lesson_path": "topics/supply-chain-retrieval-and-memory/index.html#reference",
+      "applicability": {
+        "condition": {
+          "all_of": [
+            "retrieval_memory"
+          ]
+        },
+        "reason": "Memory read back into a model is part of this one fact, so tenant scoping of that memory needs it."
       }
     },
     {

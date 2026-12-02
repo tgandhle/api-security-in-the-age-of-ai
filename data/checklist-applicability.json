@@ -1631,6 +1631,14 @@
       },
       "reason": "Ranking adjustments are a property of a retrieval index feeding a model, so the item needs retrieval."
     },
+    "ret-10": {
+      "condition": {
+        "all_of": [
+          "retrieval_memory"
+        ]
+      },
+      "reason": "Memory read back into a model is part of this one fact, so tenant scoping of that memory needs it."
+    },
     "rev-01": {
       "condition": "always",
       "reason": "This is about how a review is run, so it applies to every review."
