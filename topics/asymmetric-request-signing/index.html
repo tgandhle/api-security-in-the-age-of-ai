@@ -130,7 +130,7 @@ Signature:       sig1=:base64 of the signature over the base:</code></pre>
 <tr><td>The body</td><td>Cover <code>content-digest</code> and recompute it from the received bytes</td><td>Never skip either half. Covering without recomputing and recomputing without covering are both worthless, for different reasons.</td></tr>
 <tr><td><code>created</code> window</td><td>300 seconds either side of server time</td><td>Tighten where clocks are synchronized. The window is your replay window for anything you do not record.</td></tr>
 <tr><td><code>expires</code></td><td>Set it on anything short-lived, and enforce it when present</td><td>It is optional in the specification. Enforcing it when the signer bothered to send it costs you nothing.</td></tr>
-<tr><td><code>nonce</code></td><td>Required, recorded after verification, in a store shared by every instance</td><td>Never drop it. Per-instance memory makes replay a matter of reaching a different instance.</td></tr>
+<tr><td><code>nonce</code></td><td>Required, recorded after verification, in a store shared by every instance, keyed by <code>keyid</code> and nonce</td><td>Never drop it. Per-instance memory makes replay a matter of reaching a different instance. Each signer chooses its own nonces, so a store keyed by the nonce alone lets one signer's nonce refuse another signer's request.</td></tr>
 <tr><td><code>keyid</code></td><td>An opaque label you resolve against keys you already hold</td><td>Never treat it as a location to fetch from. A caller who chooses where you get your keys chooses your answer.</td></tr>
 <tr><td>Key rotation</td><td>A new <code>keyid</code> per key, with both accepted during an overlap</td><td>Reusing a <code>keyid</code> for a new key makes rotation a cutover, and a cutover means an outage or a gap.</td></tr>
 <tr><td>Private key storage</td><td>Non-exportable, in a keystore or hardware where available</td><td>This is where all the remaining risk sits. The last row of the attack table is the key, not the signature.</td></tr>
@@ -157,6 +157,7 @@ Signature:       sig1=:base64 of the signature over the base:</code></pre>
 <li>A request whose <code>created</code> is outside your window, in either direction.</li>
 <li>A request whose <code>expires</code> has passed.</li>
 <li>A second request carrying a <code>nonce</code> you have already accepted, including against a different instance.</li>
+<li>A request from one signer carrying a <code>nonce</code> another signer has already used, which must be accepted.</li>
 </ul>
 <p>And one it must accept: a captured, unmodified request, verified by a third party holding only the public key.</p>
 </div>
@@ -209,6 +210,11 @@ Part E: what signing does not fix.
 21. the attacker stole the client's private key     accept
 22. a signed request the caller may not make        accept
 
+Part F: two signers, one nonce store.
+23. two signers, nonce n-100, keyed by nonce alone  ['accept', 'reject: nonce already used']
+24. the same two, keyed by keyid and nonce          ['accept', 'accept']
+25.   ExampleRail's request sent again              reject: nonce already used
+
 The signature base that check 4 signed, exactly as signed:
   "@method": POST
   "@authority": api.hotel.example
@@ -222,12 +228,13 @@ all lab checks passed</code></pre>
 <p>Check 3 is module 2's open row, reproduced inside RFC 9421 so that only the key differs. Check 5 closes it, and it closes for a mundane reason worth seeing in code: the object in the receiver's key store is an <code>Ed25519PublicKey</code>, which has a <code>verify</code> method and no <code>sign</code> method. There is nothing to call.</p>
 <p>Checks 10 and 12 are the two accepts you should be unhappy about. In check 10 the digest header is present, describes the original body, and is not in the covered list, so swapping the body changes nothing the signature protects. In check 12 the digest is covered, so the header cannot be changed, but the verifier never compares it with the bytes that arrived. Checks 11 and 13 are the same two requests against a verifier that closes each gap.</p>
 <p>Checks 19 and 20 are the same request, with a genuinely valid ECDSA P-256 signature, against two verifiers. One allows that algorithm and accepts. One does not and rejects. A signature being cryptographically sound is not the same as it being acceptable, and the allowlist is where you say so.</p>
+<p>Checks 23 to 25 are two signers sharing one nonce store. ExampleAir and ExampleRail each sign with their own key and both send nonce <code>n-100</code>. With the store keyed by the nonce alone, check 23 shows ExampleRail's correctly signed request refused as a reused nonce. Keyed by <code>keyid</code> and nonce, check 24 accepts both, and check 25 still refuses ExampleRail's own resend.</p>
 <p><strong>Try next:</strong></p>
 <ul>
-<li>Remove <code>"content-digest"</code> from <code>COVERED</code> and rerun. The lab exits 1 with 16 failures, and check 4 itself now prints <code>reject: required component not covered</code>. Ask what check 4 is now proving.</li>
+<li>Remove <code>"content-digest"</code> from <code>COVERED</code> and rerun. The lab exits 1 with 19 failures, and check 4 itself now prints <code>reject: required component not covered</code>. Ask what check 4 is now proving.</li>
 <li>In <code>Verifier.verify</code>, move the whole <code>nonce</code> block (the lookup, the missing test, the reuse test and the record) to directly above the line <code>if not self._signature_ok(entry, alg, signature, base):</code>, and rerun. The lab exits 1 with two failures: checks 2 and 6 go from <code>reject: signature check failed</code> to <code>reject: nonce already used</code>. Then send a tampered request with a nonce the real caller is about to use. This is module 2's lesson, and it is still true here.</li>
 <li>Set <code>WINDOW_SECONDS</code> to 86400 and rerun. Nothing changes: the lab exits 0 and check 14 still prints <code>reject: created outside the window</code>, because it verifies at <code>NOW + WINDOW_SECONDS + 60</code>, so the test moves with the window. State what someone holding one captured request can now do for a day against an instance that has not recorded its nonce.</li>
-<li>Change <code>allowed_algs</code> on <code>server</code> to include <code>"hmac-sha256"</code> and rerun. Nothing changes: the lab exits 0 with the same 22 check lines, because check 18 calls <code>permissive</code>, not <code>server</code>. <code>permissive</code> already allows <code>"hmac-sha256"</code>, so the reason check 18 prints, <code>reject: alg not valid for this key</code>, tells you which line is now load bearing on <code>server</code>.</li>
+<li>Change <code>allowed_algs</code> on <code>server</code> to include <code>"hmac-sha256"</code> and rerun. Nothing changes: the lab exits 0 with the same 25 check lines, because check 18 calls <code>permissive</code>, not <code>server</code>. <code>permissive</code> already allows <code>"hmac-sha256"</code>, so the reason check 18 prints, <code>reject: alg not valid for this key</code>, tells you which line is now load bearing on <code>server</code>.</li>
 </ul>
 </div>
 
@@ -333,7 +340,7 @@ all lab checks passed</code></pre>
 <fieldset><legend>What does the run print differently?</legend>
 <label><input type="radio" name="sign-x4" value="a"> Every check in Parts B to E fails.</label>
 <label><input type="radio" name="sign-x4" value="b"> Check 4 fails and the rest follow.</label>
-<label><input type="radio" name="sign-x4" value="c" data-correct="true"> All 22 checks still pass. Only the signature base printed at the end is different.</label>
+<label><input type="radio" name="sign-x4" value="c" data-correct="true"> All 25 checks still pass. Only the signature base printed at the end is different.</label>
 <label><input type="radio" name="sign-x4" value="d"> Check 8, a covered component removed in flight, changes.</label>
 </fieldset>
 <button class="button secondary" type="button" data-check-answer>Check answer</button>
@@ -366,7 +373,7 @@ all lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>Verify in this order: resolve <code>keyid</code>, check <code>alg</code> against the allowlist, check <code>alg</code> against the key, check required coverage, rebuild the base, verify the signature, recompute the digest, check <code>created</code> and <code>expires</code>, record the <code>nonce</code>.</li>
 <li><span class="label base">Baseline</span>Recompute the digest from the received bytes on every request. Covering <code>content-digest</code> without recomputing it protects the header and not the body.</li>
 <li><span class="label base">Baseline</span>Accept a <code>created</code> value within 300 seconds of server time in either direction, and document that number as the replay window for anything you do not record.</li>
-<li><span class="label base">Baseline</span>Require a <code>nonce</code>, record it only after the signature verifies, and store it where every instance serving the endpoint can see it.</li>
+<li><span class="label base">Baseline</span>Require a <code>nonce</code>, record it only after the signature verifies, and store it where every instance serving the endpoint can see it, keyed by <code>keyid</code> and nonce.</li>
 <li><span class="label base">Baseline</span>Resolve <code>keyid</code> only against keys established out of band. Never fetch key material from a location the caller supplies.</li>
 <li><span class="label base">Baseline</span>Issue a new <code>keyid</code> for every key and accept both during a rotation overlap.</li>
 <li><span class="label opt">Option</span>Keep an HMAC where both parties are the same organisation, there is one receiver, and no request will ever need attributing to one side. RFC 9421's <code>hmac-sha256</code> lets you do that inside the same format.</li>
@@ -382,7 +389,7 @@ all lab checks passed</code></pre>
 <li data-check="sign-03" data-severity="Critical"><strong>The algorithm is checked against an allowlist and against the key</strong> <span>A valid signature with a disallowed algorithm is rejected. A message claiming a symmetric algorithm for an asymmetric key is rejected.</span></li>
 <li data-check="sign-04" data-severity="High"><strong>Every component the handler trusts is covered</strong> <span>Method, authority, path, content type, body digest, and the query where it carries meaning. Anything uncovered is treated as untrusted in the code, not just in the design document.</span></li>
 <li data-check="sign-05" data-severity="Medium"><strong>A covered component missing from the message is a rejection</strong> <span>The verifier does not substitute a blank value to complete the base.</span></li>
-<li data-check="sign-06" data-severity="High"><strong>Freshness and replay are both bounded</strong> <span><code>created</code> is inside a stated window, <code>expires</code> is enforced when present, and <code>nonce</code> is recorded after verification in a store shared across instances.</span></li>
+<li data-check="sign-06" data-severity="High"><strong>Freshness and replay are both bounded</strong> <span><code>created</code> is inside a stated window, <code>expires</code> is enforced when present, and <code>nonce</code> is recorded after verification in a store shared across instances, keyed by <code>keyid</code> and nonce.</span></li>
 <li data-check="sign-07" data-severity="Medium"><strong>Key rotation works without a cutover</strong> <span>A new <code>keyid</code> per key, both accepted during an overlap, and the retirement date recorded.</span></li>
 <li data-check="sign-08" data-severity="Medium"><strong>The choice of symmetric or asymmetric is written down with its reason</strong> <span>If an HMAC is still in use, the threat model states that a breached receiver forging as the caller is accepted.</span></li>
 </ul>
