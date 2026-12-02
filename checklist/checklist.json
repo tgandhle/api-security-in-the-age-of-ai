@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "3ec77e212d48e52d",
+  "data_version": "2e7b2fc43c08d552",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -2409,7 +2409,7 @@
       "id": "mcp-04",
       "severity": "High",
       "title": "State handles are bound server side to the authenticated user",
-      "detail": "Possession of a handle must not be treated as authentication. Test that another caller's handle is refused.",
+      "detail": "Possession of a handle must not be treated as authentication. Handles are random, and the user and handle parts of the key cannot run together into another user's key. Test that another caller's handle is refused.",
       "lesson": "MCP server authorization",
       "lesson_path": "topics/mcp-server-authorization/index.html#reference",
       "applicability": {
