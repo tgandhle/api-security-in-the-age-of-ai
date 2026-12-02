@@ -9,7 +9,7 @@ Scope: Design review, logging, detection and response, security testing.
 |---|---|---|---|
 | 26 | Design review | 12 | 6 |
 | 30 | Logging, detection and response | 21 | 10 |
-| 34 | Testing API security | 20 | 10 |
+| 34 | Testing API security | 21 | 10 |
 
 ## Module 26: Design review
 
@@ -167,7 +167,8 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **34-B4** The description is compared with what answers on every change, in both directions.
 - **34-B5** Besides the matrix, every read limited to its owner is sent by the owner and then by another caller on the same instance, and the second answer is compared with the one that caller gets on a fresh instance. A difference is a finding.
 - **34-B6** Each finding records the request, the expected and observed results, the control that failed and how to re-test. Each is kept as an automated test that runs on every change.
-- **34-B7** Report "the cases run were refused", with the cases. Never report "no vulnerabilities".
+- **34-B7** A regression record for a refused request also confirms, with a second request, that the refused one changed nothing.
+- **34-B8** Report "the cases run were refused", with the cases. Never report "no vulnerabilities".
 
 ### Alternatives (Option)
 
