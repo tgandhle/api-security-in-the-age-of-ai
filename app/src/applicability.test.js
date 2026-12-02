@@ -80,13 +80,13 @@ test("only false hides, and an implied no hides", () => {
   assert.deepEqual(excludedBy(all("d"), r({ d: YES })), []);
 });
 
-test("with no answers, none of the 335 items is hidden", () => {
+test("with no answers, none of the 336 items is hidden", () => {
   const { resolved } = resolve({}, facts);
-  assert.equal(items.length, 335);
+  assert.equal(items.length, 336);
   for (const [id, item] of items) assert.equal(hidden(item.condition, resolved), false, id);
 });
 
-test("with every fact yes, none of the 335 items is hidden", () => {
+test("with every fact yes, none of the 336 items is hidden", () => {
   const answers = Object.fromEntries(facts.map((f) => [f.id, YES]));
   const { resolved } = resolve(answers, facts);
   for (const [id, item] of items) assert.equal(hidden(item.condition, resolved), false, id);

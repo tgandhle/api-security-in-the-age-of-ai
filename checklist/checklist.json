@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "3ff09a3fd27927b6",
+  "data_version": "8f132b759f5510f5",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -13,7 +13,7 @@
   "applicability_model_version": "3",
   "counts": {
     "Critical": 71,
-    "High": 172,
+    "High": 173,
     "Medium": 92
   },
   "items": [
@@ -3065,6 +3065,18 @@
           ]
         },
         "reason": "A budget ceiling that stops calls to the model only makes sense where a language model does the work."
+      }
+    },
+    {
+      "id": "rate-11",
+      "severity": "High",
+      "title": "Rate counters are keyed per caller or tenant, and one caller cannot exhaust a global ceiling",
+      "detail": "A counter every caller shares, or a global ceiling with no per-caller limit beneath it, lets one caller refuse service to all the others. Test it with two callers in turn.",
+      "lesson": "Rate limiting and cost controls",
+      "lesson_path": "topics/rate-limiting-and-cost/index.html#reference",
+      "applicability": {
+        "condition": "always",
+        "reason": "Any API that limits requests or spend holds counters, and what they are keyed by decides whether one caller can starve another."
       }
     },
     {

@@ -12,7 +12,7 @@ Scope: Security foundations, object, property and function authorization, busine
 | 10 | Property and function authorization | 15 | 8 |
 | 11 | Business flows and idempotency | 14 | 7 |
 | 13 | Request and response contracts | 15 | 8 |
-| 15 | Rate limiting and cost controls | 20 | 10 |
+| 15 | Rate limiting and cost controls | 21 | 11 |
 | 17 | CORS | 18 | 7 |
 | 28 | Browser sessions, cookies and CSRF | 22 | 9 |
 | 29 | Security misconfiguration | 22 | 10 |
@@ -344,6 +344,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **15-B6** For an endpoint backed by a model, the budget ceiling for each caller or key is enforced: the call that would take the spend over it is refused, so the spend never passes it. An alert is an addition and never the control. OWASP API4:2023 accepts a billing alert where a spending limit cannot be set. For model spend this project does not, for the reason in section 2 and lab checks 39 to 43. Module 31 sets the same default for an agent run.
 - **15-B7** Hold counters in a store every instance shares, and test against a second instance rather than a second request.
 - **15-B8** State what the limit is per, and know the cost of obtaining another one of those.
+- **15-B9** Key every counter by what the limit is per, and put a per-caller limit beneath any global ceiling.
 
 ### Alternatives (Option)
 
@@ -380,6 +381,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | rate-08 | Medium | `always` | **429 responses are uncacheable and cheap** RFC 6585 requires they not be stored by a cache, and permits dropping instead when answering is itself the cost. |
 | rate-09 | High | `llm` | **A model endpoint caps request size and limits model tokens, before the model is called** An input cap, a cap on the output a caller may ask for, an estimated cost for each request, and model tokens per minute and per day for each caller. A request-rate limit alone refuses none of this. |
 | rate-10 | High | `llm` | **A model endpoint has a budget ceiling for each caller or key that halts** The call that would take the spend over the ceiling is refused before the model is called, so the spend never passes it. An alert is an addition, not the control. |
+| rate-11 | High | `always` | **Rate counters are keyed per caller or tenant, and one caller cannot exhaust a global ceiling** A counter every caller shares, or a global ceiling with no per-caller limit beneath it, lets one caller refuse service to all the others. Test it with two callers in turn. |
 
 ## Module 17: CORS
 
