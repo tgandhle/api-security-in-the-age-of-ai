@@ -12,7 +12,8 @@ key, which can verify and cannot sign. Part C is the coverage trap that makes
 real deployments insecure anyway, a digest header that is present but not
 covered, or covered but never recomputed. Part D is the parameter and key
 policy RFC 9421 section 1.4 requires every application to write down. Part E
-is what signing does not fix.
+is what signing does not fix. Part F is two signers sharing one nonce
+store, keyed by nonce alone and then by keyid and nonce.
 
 Every signature base, signature and digest here is real. The Signature-Input
 and Signature header fields are serialized and parsed as text, with a parser
@@ -152,14 +153,17 @@ class Verifier:
     require_covered   component names the application insists are covered
     recompute_digest  hash the received body and compare with Content-Digest
     allowed_algs      the algorithm allowlist RFC 9421 section 1.4 requires
+    scope_nonces      record each nonce with the keyid that signed it
     """
 
     def __init__(self, keys, require_covered=(), recompute_digest=False,
-                 allowed_algs=("ed25519", "hmac-sha256", "ecdsa-p256-sha256")):
+                 allowed_algs=("ed25519", "hmac-sha256", "ecdsa-p256-sha256"),
+                 scope_nonces=True):
         self.keys = keys
         self.require_covered = tuple(require_covered)
         self.recompute_digest = recompute_digest
         self.allowed_algs = tuple(allowed_algs)
+        self.scope_nonces = scope_nonces
         self.seen_nonces = set()
 
     def verify(self, message, now=NOW):
@@ -209,9 +213,12 @@ class Verifier:
             return "reject: nonce missing"
         # Recorded after the signature verifies, so forged requests
         # cannot fill the store. Module 2 taught this order.
-        if nonce in self.seen_nonces:
+        # Each signer chooses its own nonces, so the store is keyed by keyid
+        # and nonce: one signer's nonce must not refuse another's request.
+        slot = (keyid, nonce) if self.scope_nonces else nonce
+        if slot in self.seen_nonces:
             return "reject: nonce already used"
-        self.seen_nonces.add(nonce)
+        self.seen_nonces.add(slot)
         return "accept"
 
     def _signature_ok(self, entry, alg, signature, base):
@@ -400,6 +407,31 @@ def main():
                                 ed25519_signer(client_key))
     check("a signed request the caller may not make", "accept",
           server.verify(unauthorized))
+
+    print()
+    print("Part F: two signers, one nonce store.")
+
+    rail_key = Ed25519PrivateKey.generate()
+    partners = {"exampleair-2026-a": {"alg": "ed25519", "material": client_key.public_key()},
+                "examplerail-2026-a": {"alg": "ed25519", "material": rail_key.public_key()}}
+
+    def pair(scope):
+        verifier = Verifier(partners, require_covered=("content-digest",),
+                            recompute_digest=True, scope_nonces=scope)
+        air = sign_message(request(), "exampleair-2026-a", "ed25519", COVERED,
+                           [("nonce", "n-100")], ed25519_signer(client_key))
+        rail = sign_message(request(path="/v2/fares"), "examplerail-2026-a", "ed25519",
+                            COVERED, [("nonce", "n-100")], ed25519_signer(rail_key))
+        return verifier, [verifier.verify(air), verifier.verify(rail)], rail
+
+    _, both_by_nonce, _ = pair(False)
+    check("two signers, nonce n-100, keyed by nonce alone",
+          "['accept', 'reject: nonce already used']", str(both_by_nonce))
+    scoped, both_by_key, rail = pair(True)
+    check("the same two, keyed by keyid and nonce",
+          "['accept', 'accept']", str(both_by_key))
+    check("  ExampleRail's request sent again", "reject: nonce already used",
+          scoped.verify(rail))
 
     print()
     print("The signature base that check 4 signed, exactly as signed:")
