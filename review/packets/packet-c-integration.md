@@ -162,7 +162,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **16-B1** Sign the timestamp and the raw body as one value, and verify the exact bytes received rather than a re-serialised form.
 - **16-B2** Compare the covered timestamp against your clock, with a stated window of 300 seconds.
 - **16-B3** Compare signatures in constant time.
-- **16-B4** Claim the event identifier before processing, in a store every instance shares, and keep it longer than the freshness window.
+- **16-B4** Claim the event identifier before processing, in a store every instance shares, keyed by sender and identifier, and keep it longer than the freshness window.
 - **16-B5** Acknowledge first and process asynchronously, so a slow handler does not become a retry storm.
 - **16-B6** Use one secret per sender, rotatable with an overlap. A shared secret lets any sender forge as another.
 - **16-B7** Treat the endpoint URL as public and the event contents as untrusted input, including any URL inside them.
@@ -192,7 +192,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 |---|---|---|---|
 | hook-01 | High | `webhook_receiver` | **The signature covers the timestamp as well as the body** Test a replay with the original timestamp and a replay with a fresh one. Both must be refused, for different reasons. |
 | hook-02 | High | `webhook_receiver` | **The covered timestamp is compared against a clock** Covering it and checking it are two separate lines. Test an event outside the window. |
-| hook-03 | High | `webhook_receiver` | **Event identifiers are claimed before processing, in a shared store** Test two concurrent copies against two instances, not two sequential requests. |
+| hook-03 | High | `webhook_receiver` | **Event identifiers are claimed before processing, in a shared store** Test two concurrent copies against two instances, not two sequential requests. Keyed by sender and identifier, because an identifier is unique only within one sender's feed. |
 | hook-04 | Medium | `webhook_receiver` | **A duplicate gets the same response as the original** RFC 8935 requires it. A different response breaks honest retries and reveals which identifiers exist. |
 | hook-05 | High | `webhook_receiver` | **Size limits and parsing limits apply before the signature check** The endpoint is unauthenticated until the signature verifies, so the parser meets attacker input first. |
 | hook-06 | High | `webhook_receiver` | **One secret per sender, rotatable with an overlap** A shared secret lets any sender forge as another. |
