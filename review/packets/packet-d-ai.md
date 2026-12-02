@@ -19,7 +19,7 @@ Scope: MCP authorization, agent-to-agent, prompt injection and output handling, 
 ## Module 20: MCP server authorization
 
 - Lesson: <https://tgandhle.github.io/api-security-in-the-age-of-ai/topics/mcp-server-authorization/index.html> (source: `topics/mcp-server-authorization/index.html`)
-- Last reviewed by the author: 2026-10-10
+- Last reviewed by the author: 2026-12-01
 - Lab: `labs/mcp_auth_lab.py`, run with `python3 labs/mcp_auth_lab.py`
 
 ### Claims attributed to a source (Standard)
@@ -99,7 +99,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 ## Module 21: Agent-to-agent
 
 - Lesson: <https://tgandhle.github.io/api-security-in-the-age-of-ai/topics/agent-to-agent/index.html> (source: `topics/agent-to-agent/index.html`)
-- Last reviewed by the author: 2026-10-10
+- Last reviewed by the author: 2026-12-01
 - Lab: `labs/a2a_lab.py`, run with `python3 labs/a2a_lab.py`
 
 ### Claims attributed to a source (Standard)
