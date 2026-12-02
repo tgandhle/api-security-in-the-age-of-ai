@@ -69,7 +69,7 @@
 <li><code>htm</code> and <code>htu</code> match this request's method and target URI. Without these, a proof for a harmless read works on a transfer.</li>
 <li><code>ath</code> equals the base64url SHA-256 of this access token. Without it, a proof is not tied to the token it accompanies.</li>
 <li><code>iat</code> is inside a short window. RFC 9449 section 11.1 says servers "MUST only accept DPoP proofs for a limited time after their creation (preferably only for a relatively brief period on the order of seconds or minutes)".</li>
-<li><code>jti</code> has not been seen before, recorded only after everything above passes. This is module 2's <a href="../../glossary/index.html#nonce">nonce</a> lesson, in a new place and for the same reason.</li>
+<li><code>jti</code> has not been seen before for this key, recorded only after everything above passes. RFC 9449 section 4.2 requires the client to make it effectively unique, with at least 96 bits of pseudorandom data or a version 4 UUID, so a counter such as <code>p-1</code> does not meet it. This is module 2's <a href="../../glossary/index.html#nonce">nonce</a> lesson, in a new place and for the same reason.</li>
 </ol>
 <p class="prose">For certificate binding the list is much shorter, and that is its appeal: obtain the certificate from the TLS layer and compare its thumbprint. RFC 8705 section 3 requires exactly that, and requires rejection with 401 and <code>invalid_token</code> when they do not match.</p>
 
@@ -114,7 +114,7 @@
 <tr><td>Which mechanism</td><td>DPoP when anything terminates TLS before your code, certificate binding when it does not</td><td>Your ecosystem mandates one. FAPI 2.0 requires sender-constrained tokens and accepts either.</td></tr>
 <tr><td>Proof time window</td><td>60 seconds either side of server time</td><td>Tighten if clocks are synchronized. The window is the replay window for any proof you do not record.</td></tr>
 <tr><td>Proof <code>jti</code> record</td><td>Store every accepted <code>jti</code> for at least the proof window</td><td>Never skip it. Without it the window is the attack window, and a captured proof works for its whole duration.</td></tr>
-<tr><td>Where <code>jti</code> is recorded</td><td>A store shared by every instance that serves the endpoint</td><td>Per-instance memory makes replay a matter of reaching a different instance.</td></tr>
+<tr><td>Where <code>jti</code> is recorded</td><td>A store shared by every instance that serves the endpoint, keyed by the proof key's thumbprint and <code>jti</code></td><td>Per-instance memory makes replay a matter of reaching a different instance. Keyed by <code>jti</code> alone, a client that counts its <code>jti</code> values can have its proofs refused because another client used the same value first.</td></tr>
 <tr><td>Certificate forwarding</td><td>Do not forward. Terminate <a href="../../glossary/index.html#mtls">mutual TLS</a> where the check happens</td><td>If you must forward, the header carrying the certificate becomes a credential, and any path that can set it can impersonate every client.</td></tr>
 <tr><td>Key storage on the client</td><td>Non-exportable, in a keystore or hardware where available</td><td>This is where the remaining risk lives. Binding converts token theft into key theft, so protect the key at least as well as you protected the token.</td></tr>
 </tbody></table></div>
@@ -133,6 +133,7 @@
 <li>A bound token presented with no proof and no certificate at all.</li>
 <li>A proof signed by a key whose thumbprint does not match the token's <code>cnf</code>.</li>
 <li>A valid proof replayed a second time, even within its time window.</li>
+<li>A valid proof from one client carrying a <code>jti</code> another client has already used, which must be accepted.</li>
 <li>A proof whose <code>htm</code> or <code>htu</code> belongs to a different request.</li>
 <li>A proof with no <code>ath</code>, or an <code>ath</code> for a different access token.</li>
 <li>A proof whose <code>iat</code> is outside the accepted window, in either direction.</li>
@@ -183,14 +184,20 @@ Part D: what binding does not fix.
 15. the attacker stole the private key too   accept
 16. bound token after the grant is withdrawn accept
 
+Part E: two clients, one jti store.
+17. two keys, jti p-1, keyed by jti alone    ['accept', 'reject: proof jti already used']
+18. the same two, keyed by jkt and jti       ['accept', 'accept']
+19.   the second client's proof sent again   reject: proof jti already used
+
 all lab checks passed</code></pre>
 <div class="prose">
 <p>Check 2 is the row that has been open since module 4. Checks 4 to 6 close it, and checks 7 to 10 are the individual reasons each proof field exists.</p>
 <p>Check 15 deserves a moment. The lab cannot tell the real client from an attacker holding its key, and neither can the control. That is not a gap in the lab, it is the definition of what proof of possession means.</p>
+<p>Checks 17 to 19 are two clients sharing one <code>jti</code> store. ExampleAir and ExampleRail each hold a token bound to their own key, and both count their <code>jti</code> values from <code>p-1</code>, which section 4.2 forbids. With the store keyed by <code>jti</code> alone, check 17 shows ExampleRail's valid proof refused as a replay. Keyed by the key thumbprint and <code>jti</code>, check 18 accepts both, and check 19 still refuses ExampleRail's own proof sent again. Every other proof in the lab uses a random 96-bit <code>jti</code>.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Comment out the <code>ath</code> comparison in <code>_check_dpop</code>. Check 10 changes from <code>reject: ath mismatch</code> to <code>accept</code>, and the lab exits 1 because it expected the rejection. Now a proof made for one token works with any other token bound to the same key.</li>
-<li>Delete the line in <code>_check_dpop</code> that adds the <code>jti</code> to <code>seen_proofs</code>. Check 6 changes to <code>accept</code> and the lab exits 1, and your replay window becomes the proof window from the defaults table.</li>
+<li>Delete the line in <code>_check_dpop</code> that adds the <code>jti</code> to <code>seen_proofs</code>. Checks 6, 17 and 19 change, check 6 to <code>accept</code>, and the lab exits 1 with three failures, and your replay window becomes the proof window from the defaults table.</li>
 <li>Change <code>proof_window</code> to 86400 and rerun. Check 9 changes to <code>accept</code> and the lab exits 1. State what an attacker can now do, for the next day, with one proof this server has not recorded.</li>
 </ul>
 </div>
@@ -267,12 +274,12 @@ all lab checks passed</code></pre>
 <article class="exercise" data-exercise data-exercise-id="bind-x3" data-covers="bind-03">
 <h3>3. The proof jti is recorded before the proof is verified</h3>
 <div class="prose">
-<p>In <code>_check_dpop</code>, move four lines so they sit directly above the <code>try:</code> that starts the proof signature check, in this order: <code>claims = claims_of(proof)</code>, then the <code>if</code> that looks the <code>jti</code> up in <code>seen_proofs</code>, its <code>return</code>, and the <code>self.seen_proofs.add</code> line that records it. The first of the four has to move too, because the other three read <code>claims</code>; move only those three and the run stops at check 3 with an <code>UnboundLocalError</code>. Now a <code>jti</code> is recorded before anything about the proof is known to be valid.</p>
+<p>In <code>_check_dpop</code>, move five lines so they sit directly above the <code>try:</code> that starts the proof signature check, in this order: <code>claims = claims_of(proof)</code>, the <code>slot =</code> line, then the <code>if</code> that looks the slot up in <code>seen_proofs</code>, its <code>return</code>, and the <code>self.seen_proofs.add</code> line that records it. The first of the five has to move too, because the slot line reads <code>claims</code>; move only the other four and the run stops at check 3 with an <code>UnboundLocalError</code>. Now a <code>jti</code> is recorded before anything about the proof is known to be valid.</p>
 </div>
 <fieldset><legend>What does the run print differently?</legend>
 <label><input type="radio" name="bind-x3" value="a"> Check 6, the captured proof, becomes <code>accept</code>.</label>
 <label><input type="radio" name="bind-x3" value="b"> Check 3 becomes <code>reject: proof jti already used</code>.</label>
-<label><input type="radio" name="bind-x3" value="c" data-correct="true"> Nothing. All 16 checks pass.</label>
+<label><input type="radio" name="bind-x3" value="c" data-correct="true"> Nothing. All 19 checks pass.</label>
 <label><input type="radio" name="bind-x3" value="d"> Checks 3, 11 and 15 all fail.</label>
 </fieldset>
 <button class="button secondary" type="button" data-check-answer>Check answer</button>
@@ -281,7 +288,7 @@ all lab checks passed</code></pre>
 <ul>
 <li data-option="a">Check 6 still rejects on the <code>jti</code>. That record was made by check 3, which succeeded, so it exists under either order.</li>
 <li data-option="b">Only if the record is added without the lookup that precedes it. Moving the pair together keeps check 3 working, and getting that distinction right is the exercise.</li>
-<li data-option="c">Correct. Exit 0, 27 of 27 lines identical. Every proof in the lab is either valid or fails on something the <code>jti</code> record does not depend on, so the order never shows. Measured on a request the lab does not make, where an attacker sends an invalid proof carrying a <code>jti</code> the real client is about to use: as published the attacker's proof is refused and the client's next request is accepted; with the record moved first, the attacker's proof is still refused and the client's request then answers <code>reject: proof jti already used</code>. Anyone who can send one invalid proof can lock out a legitimate request, which is why check <code>bind-03</code> in the <a href="#reference">Reference</a> layer is about where the record is written as well as that it exists.</li>
+<li data-option="c">Correct. Exit 0, 32 of 32 lines identical. Every proof in the lab is either valid or fails on something the <code>jti</code> record does not depend on, so the order never shows. Measured on a request the lab does not make, where an attacker sends an invalid proof carrying a <code>jti</code> the real client is about to use: as published the attacker's proof is refused and the client's next request is accepted; with the record moved first, the attacker's proof is still refused and the client's request then answers <code>reject: proof jti already used</code>. Anyone who can send one invalid proof can lock out a legitimate request, easily when the client counts its <code>jti</code> values and only by guessing 96 random bits when it follows section 4.2, which is why check <code>bind-03</code> in the <a href="#reference">Reference</a> layer is about where the record is written as well as that it exists.</li>
 <li data-option="d">That is what happens if the record is added on every call without the lookup in front of it, which is a different edit and a self-inflicted collision.</li>
 </ul>
 </details>
@@ -318,13 +325,13 @@ all lab checks passed</code></pre>
 <ul class="controls">
 <li><span class="label std">Standard</span>When a certificate-bound access token is represented as a JWT, the certificate hash should be represented using the <code>x5t#S256</code> confirmation method, a base64url-encoded SHA-256 hash of the DER encoding of the X.509 certificate. The value must omit padding and must not include line breaks or whitespace. RFC 8705 section 3.1.</li>
 <li><span class="label std">Standard</span>A protected resource must obtain the client certificate from its TLS implementation layer and must verify it matches the certificate associated with the access token, rejecting a mismatch with HTTP 401 and <code>invalid_token</code>. RFC 8705 section 3.</li>
-<li><span class="label std">Standard</span>A DPoP proof JWT must carry <code>typ</code> of <code>dpop+jwt</code> and the claims <code>jti</code>, <code>htm</code>, <code>htu</code> and <code>iat</code>. RFC 9449 section 4.2.</li>
+<li><span class="label std">Standard</span>A DPoP proof JWT must carry <code>typ</code> of <code>dpop+jwt</code> and the claims <code>jti</code>, <code>htm</code>, <code>htu</code> and <code>iat</code>. The <code>jti</code> must have a negligible chance of repeating, for example at least 96 bits of pseudorandom data or a version 4 UUID. RFC 9449 section 4.2.</li>
 <li><span class="label std">Standard</span>When a DPoP proof accompanies an access token it must carry <code>ath</code>, the base64url SHA-256 hash of the ASCII encoding of that token. RFC 9449 section 4.2.</li>
 <li><span class="label std">Standard</span>The <code>jkt</code> confirmation value must be the base64url encoding of the JWK SHA-256 thumbprint of the DPoP public key. RFC 9449 section 6.1, using the thumbprint of RFC 7638.</li>
 <li><span class="label std">Standard</span>A resource server must check that a DPoP proof was received, check it according to RFC 9449 section 4.3, and check that its public key matches the key the access token is bound to. RFC 9449 section 7.1.</li>
 <li><span class="label std">Standard</span>Servers must only accept DPoP proofs for a limited time after creation, "preferably only for a relatively brief period on the order of seconds or minutes". RFC 9449 section 11.1.</li>
 <li><span class="label std">Standard</span>RFC 9700 section 2.2.1 recommends that authorization and resource servers use mechanisms for sender-constraining access tokens. It is a recommendation, not a requirement.</li>
-<li><span class="label base">Baseline</span>Record every accepted proof <code>jti</code> for at least the proof time window, in a store shared across every instance serving the endpoint, and record it only after all other checks pass.</li>
+<li><span class="label base">Baseline</span>Record every accepted proof <code>jti</code> for at least the proof time window, in a store shared across every instance serving the endpoint, keyed by the proof key's thumbprint and <code>jti</code>, and record it only after all other checks pass.</li>
 <li><span class="label base">Baseline</span>Accept proofs within 60 seconds of server time in either direction, and document that number as the replay window for anything you fail to record.</li>
 <li><span class="label base">Baseline</span>Terminate mutual TLS where the binding check happens. If a certificate must be forwarded in a header, treat that header as a credential and prove no other path can set it.</li>
 <li><span class="label base">Baseline</span>A bound token presented without its proof or certificate fails. Never fall back to bearer behaviour when the binding material is absent.</li>
@@ -338,7 +345,7 @@ all lab checks passed</code></pre>
 <ul class="checks">
 <li data-check="bind-01" data-severity="High"><strong>A bound token without its proof or certificate is rejected, never downgraded</strong> <span>No fall back to bearer behaviour when the binding material is missing, including when a proxy strips the client certificate.</span></li>
 <li data-check="bind-02" data-severity="High"><strong>The proof key thumbprint is compared with the token's <code>cnf</code> claim</strong> <span>A valid proof from any other key is rejected. For certificate binding, the certificate comes from the TLS layer, not a header, unless that header is proven unsettable.</span></li>
-<li data-check="bind-03" data-severity="High"><strong>Proof replay is prevented by recording <code>jti</code> across all instances</strong> <span>Recorded only after every other check passes. A shared store, not per-instance memory. Test replay against a second instance.</span></li>
+<li data-check="bind-03" data-severity="High"><strong>Proof replay is prevented by recording <code>jti</code> across all instances</strong> <span>Recorded only after every other check passes. A shared store, not per-instance memory, keyed by the proof key's thumbprint and <code>jti</code>. Test replay against a second instance.</span></li>
 <li data-check="bind-04" data-severity="High"><strong>Proofs are bound to the request and the token</strong> <span><code>htm</code>, <code>htu</code> and <code>ath</code> are all checked. Test a proof from a different endpoint and a proof paired with a different token.</span></li>
 <li data-check="bind-05" data-severity="High"><strong>The proof time window is short and documented</strong> <span>Stated in seconds, enforced in both directions, and understood as the replay window for anything not recorded.</span></li>
 <li data-check="bind-06" data-severity="High"><strong>Client private keys are stored at least as well as the tokens they replace</strong> <span>Non-exportable or hardware-backed where the platform allows. Binding converts token theft into key theft.</span></li>
