@@ -10,7 +10,9 @@ read twice and can change in between. Part B is coverage: an approval binds
 the fields you chose and nothing else, which is RFC 9421 section 7.2.1's
 lesson in a new setting. Part C is the difference between what the approver
 read and what the executor used. Part D is single use and expiry. Part E is
-the blanket approval, measured rather than argued about.
+the blanket approval, measured rather than argued about. Part F is who the
+approval is for: an approval that covers only the action runs for anyone
+who presents the same action.
 
 OWASP LLM03:2026 names the root cause this module is about as excessive
 autonomy: systems that lack independent verification and approval for
@@ -79,6 +81,13 @@ def check_approval(approval, params, key, now=NOW, spent=None):
     if spent is not None:
         spent.add(approval["nonce"])
     return "executed"
+
+
+def presented(params, requester, session):
+    """What the executor checks an approval against. requester and session
+    come from the caller's authenticated context, never from the request,
+    so the caller cannot choose them."""
+    return dict(params, requester=requester, session=session)
 
 
 def outcome(fn, *a, **kw):
@@ -326,6 +335,31 @@ def main():
           outcome(check_approval, per_action[0], escalated, key))
     check("  what the blanket approval actually bound", "['session']",
           str(blanket["cover"]))
+
+    print()
+    print("Part F: who the approval is for.")
+    # user-41 asked for this refund in session s-1, and a human approved it.
+    # user-99 holds a copy of that approval, from a shared queue or a log.
+    for_anyone = approve(original, key)
+    check("user-41's approval, covering the action only, run for user-99",
+          "executed",
+          outcome(check_approval, for_anyone,
+                  presented(original, "user-99", "s-9"), key))
+    check("  fields about who asked that it covers", "[]",
+          str([k for k in for_anyone["cover"]
+               if k in ("requester", "session")]))
+    for_them = approve(presented(original, "user-41", "s-1"), key)
+    check("the same approval, covering requester and session, for user-99",
+          "refused: changed after approval: requester,session",
+          outcome(check_approval, for_them,
+                  presented(original, "user-99", "s-9"), key))
+    check("  run for user-41 in session s-1", "executed",
+          outcome(check_approval, for_them,
+                  presented(original, "user-41", "s-1"), key))
+    check("  run for user-41 in another session",
+          "refused: changed after approval: session",
+          outcome(check_approval, for_them,
+                  presented(original, "user-41", "s-2"), key))
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()
