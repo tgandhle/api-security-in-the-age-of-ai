@@ -1491,6 +1491,14 @@
       },
       "reason": "Logging approved against executed parameters needs the approval step for agent-proposed actions, so it needs an agent."
     },
+    "apv-10": {
+      "condition": {
+        "all_of": [
+          "agent"
+        ]
+      },
+      "reason": "The approvals here are human approvals of actions an agent proposes, so binding one to the requester and session needs an agent."
+    },
     "ctx-01": {
       "condition": {
         "all_of": [
