@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "6ba845c74b11ebda",
+  "data_version": "3ec77e212d48e52d",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -125,7 +125,7 @@
       "id": "agt-08",
       "severity": "Critical",
       "title": "Each agent has a declared profile that it cannot edit",
-      "detail": "Tools and call limits are checked before each action. A call outside the profile quarantines the agent.",
+      "detail": "Tools and call limits are checked before each action. A call outside the profile quarantines the agent. Call limits are counted per run, so one run's calls do not count against another, and the kill switch still reaches every run.",
       "lesson": "Agent code execution and containment",
       "lesson_path": "topics/agent-containment/index.html#reference",
       "applicability": {

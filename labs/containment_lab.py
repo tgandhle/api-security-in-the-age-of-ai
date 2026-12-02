@@ -29,6 +29,9 @@ when a document it was given contains an injected note.
           signed profile and quarantines it. Quarantine lives in the
           orchestrator, so the agent's credential still works until it is
           revoked where it is accepted, as module 8 teaches.
+  Part F  two runs of one agent. The declared call limit is per run, so
+          one run's calls must not count against another. The kill switch
+          still reaches every run, because it revokes the agent's credential.
 
 Deliberate simplifications, so nothing here is mistaken for a real sandbox:
 
@@ -468,23 +471,24 @@ class Orchestrator:
     """Dispatches tool calls for agents and holds the signing key. Agents
     never see the key."""
 
-    def __init__(self, broker):
+    def __init__(self, broker, count_per_run=True):
         self.broker = broker
         self.key = secrets.token_bytes(32)   # never printed
-        self.calls = {}         # agent -> calls dispatched
+        self.count_per_run = count_per_run
+        self.calls = {}         # (agent, run) -> calls dispatched in that run
         self.quarantined = []
         self.log = []           # (agent, tool, verdict), kept for review
 
     def sign(self, manifest):
         return hmac.new(self.key, canonical(manifest), hashlib.sha256).hexdigest()
 
-    def call(self, manifest, signature, tool):
+    def call(self, manifest, signature, tool, run="run-1"):
         agent = manifest["agent"]
-        verdict = self._judge(agent, manifest, signature, tool)
+        verdict = self._judge(agent, manifest, signature, tool, run)
         self.log.append((agent, tool, verdict))
         return verdict
 
-    def _judge(self, agent, manifest, signature, tool):
+    def _judge(self, agent, manifest, signature, tool, run):
         if not hmac.compare_digest(self.sign(manifest).encode(), signature.encode()):
             return "refused: profile signature does not verify"
         if agent in self.quarantined:
@@ -492,11 +496,15 @@ class Orchestrator:
         if tool not in manifest["tools"]:
             self.quarantined.append(agent)
             return "refused: %s is not in the profile, agent quarantined" % tool
-        if self.calls.get(agent, 0) + 1 > manifest["max_calls"]:
+        # max_calls is declared per run. Counted by agent name alone, every
+        # run of the agent shares one count, and a run inside its limit is
+        # refused because another run used the calls.
+        slot = (agent, run) if self.count_per_run else agent
+        if self.calls.get(slot, 0) + 1 > manifest["max_calls"]:
             self.quarantined.append(agent)
             return "refused: over the declared %d calls, agent quarantined" \
                 % manifest["max_calls"]
-        self.calls[agent] = self.calls.get(agent, 0) + 1
+        self.calls[slot] = self.calls.get(slot, 0) + 1
         return "ok"
 
     def kill(self, agent):
@@ -722,6 +730,34 @@ def main():
            list(orchestrator.quarantined))
     record("calls kept in the log for review, refused ones included", 10,
            len(orchestrator.log))
+
+    # ---------------- Part F -------------------------------------------
+    section("Part F: two runs of one agent, one declared limit of 4 calls.")
+
+    def two_runs(per_run):
+        own_broker = Broker()
+        orch = Orchestrator(own_broker, count_per_run=per_run)
+        sig = orch.sign(reporter)
+        token = own_broker.issue("fare-reporter")
+        for _ in range(3):
+            orch.call(reporter, sig, "read_file", run="run-a")
+        second = [orch.call(reporter, sig, "read_file", run="run-b") for _ in range(2)]
+        return orch, sig, token, own_broker, second
+
+    _, _, _, _, shared = two_runs(False)
+    record("run A makes 3 calls, then run B 2, counted by agent",
+           ["ok", "refused: over the declared 4 calls, agent quarantined"], shared)
+    orch, sig, token, own_broker, separate = two_runs(True)
+    record("the same two runs, counted per run", ["ok", "ok"], separate)
+    record("  run B's calls 3 to 5",
+           ["ok", "ok", "refused: over the declared 4 calls, agent quarantined"],
+           [orch.call(reporter, sig, "read_file", run="run-b") for _ in range(3)])
+    orch.kill("fare-reporter")
+    record("  after the kill switch, run A's next call",
+           "refused: agent is quarantined",
+           orch.call(reporter, sig, "read_file", run="run-a"))
+    record("  and the agent's credential at the fares API",
+           "401 credential not accepted", fares_api(own_broker, token))
 
     width = max(len(label) for label, _, _ in RESULTS if label is not None)
     for label, expected, actual in RESULTS:
