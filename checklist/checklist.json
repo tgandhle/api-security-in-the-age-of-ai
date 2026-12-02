@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "820e81dcc807b4ee",
+  "data_version": "f574ef83486c2baa",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -3471,7 +3471,7 @@
       "id": "hook-03",
       "severity": "High",
       "title": "Event identifiers are claimed before processing, in a shared store",
-      "detail": "Test two concurrent copies against two instances, not two sequential requests.",
+      "detail": "Test two concurrent copies against two instances, not two sequential requests. Keyed by sender and identifier, because an identifier is unique only within one sender's feed.",
       "lesson": "Webhooks",
       "lesson_path": "topics/webhooks/index.html#reference",
       "applicability": {

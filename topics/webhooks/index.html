@@ -98,7 +98,7 @@
 <li><strong>Verify a signature over the body and the timestamp together.</strong> One value, both inputs. A signature over the body alone is valid forever.</li>
 <li><strong>Compare that timestamp against your clock</strong> and refuse anything outside a stated window.</li>
 <li><strong>Compare in <a href="../../glossary/index.html#constant-time-comparison">constant time</a></strong>, with a library function built for it.</li>
-<li><strong>Claim the event identifier before doing the work,</strong> in a store every instance shares.</li>
+<li><strong>Claim the event identifier before doing the work,</strong> in a store every instance shares, keyed by sender and identifier. RFC 8417 requires a <code>jti</code> to be unique within a particular event feed, and two senders' feeds can use the same value, so a store keyed by the identifier alone lets one sender's identifiers silently drop another sender's events.</li>
 <li><strong>Answer identically</strong> whether or not you have seen the event. RFC 8935 requires it, and it also keeps the endpoint from being a lookup service for event identifiers.</li>
 <li><strong>Acknowledge fast and process asynchronously.</strong> A sender waiting on your business logic will time out and retry, which produces duplicates you then have to handle anyway.</li>
 <li><strong>Do not trust order.</strong> Make each handler tolerate arriving first, and reconcile against the sender's state rather than assuming a sequence.</li>
@@ -138,6 +138,7 @@
 <li>A captured event replayed with a fresh timestamp is refused, which proves the timestamp is covered.</li>
 <li>The same event delivered twice is applied once, with identical responses.</li>
 <li>Two copies delivered concurrently are applied once, tested against two instances.</li>
+<li>Two senders that use the same event identifier each have their event applied.</li>
 <li>A large or deeply nested body is refused before parsing completes.</li>
 <li>Events arriving out of order leave correct state, or the design says why they cannot.</li>
 <li>All of the above are tests in the build.</li>
@@ -186,12 +187,21 @@ Part D: what the signature does not settle.
 21. a refund applied before the payment it refunds       ['payment.refunded', 'payment.settled']
 22. a prober posts a known id with no signature          400 no signature
 
+Part E: one endpoint, two senders, one identifier store.
+23. ExampleHotels' evt-1001, store keyed by id alone     202 accepted
+24.   ExampleRail's own evt-1001, correctly signed       202 accepted
+25.   events applied                                     [('examplehotels', 'evt-1001')]
+26. the same two, store keyed by sender and id           [('examplehotels', 'evt-1001'), ('examplerail', 'evt-1001')]
+27.   ExampleRail's retry of its own evt-1001            202 accepted
+28.   events applied                                     2 applied
+
 all lab checks passed</code></pre>
 <div class="prose">
 <p>Check 9 is the one worth sitting with. The signature covers the body and nothing else, so the attacker replays a year-old event and supplies a fresh timestamp of their own, and the freshness check has nothing to object to. The timestamp was present in the request the whole time and it was never evidence of anything, because the attacker wrote it.</p>
 <p>Check 10 is the fix, and it closes both moves at once. Keep the original timestamp and the event is too old. Substitute a fresh one and the signature stops verifying, because the timestamp is part of what was signed. Check 11 is the reminder that covering it and comparing it are two separate lines of code.</p>
 <p>Checks 15 to 17 are two copies of one event interleaved explicitly: both verify before either finishes. With the identifier claimed after the work, both apply. With it claimed first, the second copy is acknowledged with the same 202 and not applied, and the event happens once.</p>
 <p>Checks 18 to 20 are the case that is not an attack at all. A sender that did not get your acknowledgement retries, which is correct behaviour, and your receiver answers identically and applies nothing. Check 19 is the requirement RFC 8935 states, tested.</p>
+<p>Checks 23 to 28 are one endpoint serving two senders, ExampleHotels and ExampleRail, each with its own secret, and both numbering an event <code>evt-1001</code>. With the identifier store keyed by the identifier alone, ExampleRail's correctly signed event gets <code>202 accepted</code> and is never applied: check 25 lists one event. Nothing was attacked and nothing was logged as refused. Keyed by sender and identifier, both apply, and ExampleRail's own retry is still answered without being applied twice.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Set <code>cover_timestamp=False</code> on the Part B receiver and rerun. The run exits 1 with two changes: check 4 prints <code>400 signature check failed</code> and check 8 counts 0, because the sender still signs the timestamp and the receiver no longer does. The two sides have to agree on what is covered. Then reread check 9.</li>
@@ -291,7 +301,7 @@ all lab checks passed</code></pre>
 <li data-option="a">Check 14 posts the two copies one after the other. The first post finishes, and records the identifier, before the second begins, so the second is still answered without being applied.</li>
 <li data-option="b">The receiver behind checks 16 and 17 is built with <code>record_before=True</code> passed explicitly, so the default never reaches it.</li>
 <li data-option="c">The retry in Part D is also two posts in sequence. The first has recorded the identifier by the time the retry arrives, so check 20 still prints <code>1 applied</code>.</li>
-<li data-option="d">Correct. Exit 0, 33 of 33 lines identical. Every receiver that relies on the default handles its copies one at a time, and the two receivers that interleave pass <code>record_before</code> explicitly. Measured with a request the lab does not make, the interleaving of checks 15 to 17 against a receiver built with the defaults: as published the second copy is answered <code>202 accepted</code> and the count is <code>1 applied</code>, and with the edit both copies are processed and the count is <code>2 applied</code>. A test suite that only sends duplicates in sequence passes on both versions. Check <code>hook-03</code> in the <a href="#reference">Reference</a> layer asks for two concurrent copies, not two sequential requests, for this reason.</li>
+<li data-option="d">Correct. Exit 0, 41 of 41 lines identical. Every receiver that relies on the default handles its copies one at a time, and the two receivers that interleave pass <code>record_before</code> explicitly. Measured with a request the lab does not make, the interleaving of checks 15 to 17 against a receiver built with the defaults: as published the second copy is answered <code>202 accepted</code> and the count is <code>1 applied</code>, and with the edit both copies are processed and the count is <code>2 applied</code>. A test suite that only sends duplicates in sequence passes on both versions. Check <code>hook-03</code> in the <a href="#reference">Reference</a> layer asks for two concurrent copies, not two sequential requests, for this reason.</li>
 </ul>
 </details>
 </article>
@@ -335,7 +345,7 @@ all lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>Sign the timestamp and the raw body as one value, and verify the exact bytes received rather than a re-serialised form.</li>
 <li><span class="label base">Baseline</span>Compare the covered timestamp against your clock, with a stated window of 300 seconds.</li>
 <li><span class="label base">Baseline</span>Compare signatures in constant time.</li>
-<li><span class="label base">Baseline</span>Claim the event identifier before processing, in a store every instance shares, and keep it longer than the freshness window.</li>
+<li><span class="label base">Baseline</span>Claim the event identifier before processing, in a store every instance shares, keyed by sender and identifier, and keep it longer than the freshness window.</li>
 <li><span class="label base">Baseline</span>Acknowledge first and process asynchronously, so a slow handler does not become a retry storm.</li>
 <li><span class="label base">Baseline</span>Use one secret per sender, rotatable with an overlap. A shared secret lets any sender forge as another.</li>
 <li><span class="label base">Baseline</span>Treat the endpoint URL as public and the event contents as untrusted input, including any URL inside them.</li>
@@ -348,7 +358,7 @@ all lab checks passed</code></pre>
 <ul class="checks">
 <li data-check="hook-01" data-severity="High"><strong>The signature covers the timestamp as well as the body</strong> <span>Test a replay with the original timestamp and a replay with a fresh one. Both must be refused, for different reasons.</span></li>
 <li data-check="hook-02" data-severity="High"><strong>The covered timestamp is compared against a clock</strong> <span>Covering it and checking it are two separate lines. Test an event outside the window.</span></li>
-<li data-check="hook-03" data-severity="High"><strong>Event identifiers are claimed before processing, in a shared store</strong> <span>Test two concurrent copies against two instances, not two sequential requests.</span></li>
+<li data-check="hook-03" data-severity="High"><strong>Event identifiers are claimed before processing, in a shared store</strong> <span>Test two concurrent copies against two instances, not two sequential requests. Keyed by sender and identifier, because an identifier is unique only within one sender's feed.</span></li>
 <li data-check="hook-04" data-severity="Medium"><strong>A duplicate gets the same response as the original</strong> <span>RFC 8935 requires it. A different response breaks honest retries and reveals which identifiers exist.</span></li>
 <li data-check="hook-05" data-severity="High"><strong>Size limits and parsing limits apply before the signature check</strong> <span>The endpoint is unauthenticated until the signature verifies, so the parser meets attacker input first.</span></li>
 <li data-check="hook-06" data-severity="High"><strong>One secret per sender, rotatable with an overlap</strong> <span>A shared secret lets any sender forge as another.</span></li>

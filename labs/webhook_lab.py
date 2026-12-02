@@ -11,6 +11,8 @@ body and the timestamp. Part C is the four details that decide whether the
 signature helps: what it covers, how old an event may be, whether the
 identifier is recorded, and when it is recorded. Part D is what signing does
 not fix, including the fact that a duplicate is usually not an attack.
+Part E is one endpoint for two senders, and what the identifier store has to
+be keyed by when their identifiers can be the same.
 
 Every signature here is a real HMAC. The transport is a stub, so the lab
 opens no sockets.
@@ -96,6 +98,34 @@ class Receiver:
     def post(self, body, signature=None, timestamp=NOW, now=NOW):
         early = self.reserve(body, signature, timestamp, now)
         return early if early is not None else self.apply(body)
+
+
+class SharedReceiver:
+    """One endpoint for several senders, each with its own secret, and one
+    identifier store for all of them. How the sender is named on the way in,
+    a header or a path, is not modelled: the caller of post() says."""
+
+    def __init__(self, secrets_by_sender, scope_ids=True):
+        self.secrets = secrets_by_sender
+        self.scope_ids = scope_ids
+        self.seen = set()
+        self.applied = []
+
+    def post(self, sender, body, signature, timestamp=NOW, now=NOW):
+        secret = self.secrets.get(sender)
+        if secret is None:
+            return "400 unknown sender"
+        if not hmac.compare_digest(signature, sign(secret, body, timestamp)):
+            return "400 signature check failed"
+        if abs(now - timestamp) > WINDOW:
+            return "400 event too old"
+        event_id = json.loads(body)["jti"]
+        slot = (sender, event_id) if self.scope_ids else event_id
+        if slot in self.seen:
+            return "202 accepted"
+        self.seen.add(slot)
+        self.applied.append((sender, event_id))
+        return "202 accepted"
 
 
 def main():
@@ -204,6 +234,31 @@ def main():
     prober.post(body, good)
     check("a prober posts a known id with no signature", "400 no signature",
           prober.post(body))
+
+    print()
+    print("Part E: one endpoint, two senders, one identifier store.")
+
+    # ExampleHotels and ExampleRail each number their own events, and both
+    # have reached evt-1001. RFC 8417 requires a jti to be unique within a
+    # particular event feed, and these are two feeds.
+    keys = {"examplehotels": secret, "examplerail": other}
+    rail = body_of("evt-1001", "payment.settled", 18000)
+    shared = SharedReceiver(keys, scope_ids=False)
+    check("ExampleHotels' evt-1001, store keyed by id alone", "202 accepted",
+          shared.post("examplehotels", body, good))
+    check("  ExampleRail's own evt-1001, correctly signed", "202 accepted",
+          shared.post("examplerail", rail, sign(other, rail, NOW)))
+    check("  events applied", "[('examplehotels', 'evt-1001')]",
+          str(shared.applied))
+    scoped = SharedReceiver(keys, scope_ids=True)
+    scoped.post("examplehotels", body, good)
+    scoped.post("examplerail", rail, sign(other, rail, NOW))
+    check("the same two, store keyed by sender and id",
+          "[('examplehotels', 'evt-1001'), ('examplerail', 'evt-1001')]",
+          str(scoped.applied))
+    check("  ExampleRail's retry of its own evt-1001", "202 accepted",
+          scoped.post("examplerail", rail, sign(other, rail, NOW)))
+    check("  events applied", "2 applied", "%d applied" % len(scoped.applied))
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()
