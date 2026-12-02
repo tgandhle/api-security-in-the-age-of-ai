@@ -19,7 +19,8 @@ including the comparison rules it forbids. Part D is the WWW-Authenticate
 challenge and the step-up flow's scope union. Part E is state handle
 hijacking, which replaced session hijacking in this revision because MCP is
 now stateless. Part F is scope minimization and what the client's documented
-fallback does when a server publishes its whole catalogue.
+fallback does when a server publishes its whole catalogue. Part G is
+what the handle key is made of, and what a sequential handle reveals.
 
 Tokens are real HS256 JWTs, minted with hmac and checked with
 hmac.compare_digest. Keys are generated for this run and never printed.
@@ -139,7 +140,7 @@ class McpServer:
 
     def __init__(self, resource, key, check_audience=True, scopes=None,
                  pass_token_upstream=False, bind_handles=True,
-                 random_handles=True, scopes_supported=None):
+                 random_handles=True, scopes_supported=None, join_slots=False):
         self.resource = resource
         self.key = key
         self.check_audience = check_audience
@@ -147,6 +148,7 @@ class McpServer:
         self.pass_token_upstream = pass_token_upstream
         self.bind_handles = bind_handles
         self.random_handles = random_handles
+        self.join_slots = join_slots
         self.scopes_supported = list(scopes_supported or [])
         self.state = {}
         self.counter = 0
@@ -215,15 +217,25 @@ class McpServer:
         self.counter += 1
         handle = ("cart-%s" % secrets.token_hex(8)) if self.random_handles \
             else "cart-%d" % self.counter
-        slot = "%s:%s" % (claims["sub"], handle) if self.bind_handles else handle
-        self.state[slot] = {"owner": claims["sub"], "items": ["seat-14C"]}
+        self.state[self._slot(claims, handle)] = {"owner": claims["sub"],
+                                                  "items": ["seat-14C"]}
         return handle
 
     def read_cart(self, claims, handle):
-        slot = "%s:%s" % (claims["sub"], handle) if self.bind_handles else handle
+        slot = self._slot(claims, handle)
         if slot not in self.state:
             return "404 no such cart for this caller"
         return "200 " + ",".join(self.state[slot]["items"])
+
+    def _slot(self, claims, handle):
+        # Kept as a pair. Joined into one string with ":", a subject that
+        # contains ":" lets another subject plus a crafted handle produce
+        # the same key.
+        if not self.bind_handles:
+            return handle
+        if self.join_slots:
+            return "%s:%s" % (claims["sub"], handle)
+        return (claims["sub"], handle)
 
 
 class UpstreamApi:
@@ -491,6 +503,42 @@ def main():
           "yes" if "admin:all" in initial_scopes(thin) else "no")
     check("  and among the other one's", "yes",
           "yes" if "admin:all" in initial_scopes(wide) else "no")
+
+    print()
+    print("Part G: what the handle key is made of, and what a handle reveals.")
+    tenant_user = mint({"iss": SHARED_AS, "aud": MCP_SERVER, "sub": "exampleair:41",
+                        "scope": "cart:read cart:write", "exp": NOW + 300}, as_key)
+    prefix_user = mint({"iss": SHARED_AS, "aud": MCP_SERVER, "sub": "exampleair",
+                        "scope": "cart:read cart:write", "exp": NOW + 300}, as_key)
+
+    def crafted_read(join):
+        server = McpServer(MCP_SERVER, as_key, scopes=tools, join_slots=join)
+        owned = server.open_cart(verify(tenant_user, as_key))
+        return (server.read_cart(verify(prefix_user, as_key), "41:" + owned),
+                server.read_cart(verify(tenant_user, as_key), owned))
+
+    joined = crafted_read(True)
+    check("key sub:handle, caller exampleair sends 41:<handle>",
+          "200 seat-14C", joined[0])
+    paired = crafted_read(False)
+    check("key kept as the pair (sub, handle), same request",
+          "404 no such cart for this caller", paired[0])
+    check("  the owner, exampleair:41, either way", "['200 seat-14C', '200 seat-14C']",
+          str([joined[1], paired[1]]))
+
+    def first_cart_after_others(random_handles):
+        server = McpServer(MCP_SERVER, as_key, scopes=tools,
+                           random_handles=random_handles)
+        for _ in range(3):
+            server.open_cart(verify(victim, as_key))
+        return server.open_cart(verify(attacker, as_key))
+
+    sequential = first_cart_after_others(False)
+    check("bound, sequential handles: user-99's first cart", "cart-4", sequential)
+    check("  carts other users opened, read from that handle", "3",
+          str(int(sequential.split("-")[1]) - 1))
+    check("bound, random handles: does the handle count anything", "no",
+          "no" if not first_cart_after_others(True)[5:].isdigit() else "yes")
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()
