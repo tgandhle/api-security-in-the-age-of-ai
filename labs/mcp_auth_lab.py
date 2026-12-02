@@ -21,6 +21,8 @@ hijacking, which replaced session hijacking in this revision because MCP is
 now stateless. Part F is scope minimization and what the client's documented
 fallback does when a server publishes its whole catalogue. Part G is
 what the handle key is made of, and what a sequential handle reveals.
+Part H is a cache of the token the server obtains for the upstream API,
+and what it is keyed by.
 
 Tokens are real HS256 JWTs, minted with hmac and checked with
 hmac.compare_digest. Keys are generated for this run and never printed.
@@ -140,7 +142,8 @@ class McpServer:
 
     def __init__(self, resource, key, check_audience=True, scopes=None,
                  pass_token_upstream=False, bind_handles=True,
-                 random_handles=True, scopes_supported=None, join_slots=False):
+                 random_handles=True, scopes_supported=None, join_slots=False,
+                 upstream_cache=None):
         self.resource = resource
         self.key = key
         self.check_audience = check_audience
@@ -149,6 +152,10 @@ class McpServer:
         self.bind_handles = bind_handles
         self.random_handles = random_handles
         self.join_slots = join_slots
+        # None: mint a fresh upstream token for every call. "per_user": cache it
+        # keyed by the user and scope. "shared": one cached token for everyone.
+        self.upstream_cache = upstream_cache
+        self.upstream_tokens = {}
         self.scopes_supported = list(scopes_supported or [])
         self.state = {}
         self.counter = 0
@@ -206,10 +213,21 @@ class McpServer:
             return "upstream says: " + self.upstream.call(token)
         # Correct: a separate token the MCP server obtains for itself, for
         # the upstream's audience, naming the user as the party it acts for.
-        own = mint({"iss": SHARED_AS, "aud": UPSTREAM_API,
-                    "sub": claims["sub"], "act": {"sub": self.resource},
-                    "scope": "customers:read", "exp": NOW + 300},
-                   self.key)
+        scope = "customers:read"
+        if self.upstream_cache == "per_user":
+            cache_key = (claims["sub"], scope)
+        elif self.upstream_cache == "shared":
+            cache_key = scope          # the user is not part of the key
+        else:
+            cache_key = None
+        own = self.upstream_tokens.get(cache_key) if cache_key else None
+        if own is None:
+            own = mint({"iss": SHARED_AS, "aud": UPSTREAM_API,
+                        "sub": claims["sub"], "act": {"sub": self.resource},
+                        "scope": scope, "exp": NOW + 300},
+                       self.key)
+            if cache_key:
+                self.upstream_tokens[cache_key] = own
         return "upstream says: " + self.upstream.call(own)
 
     # Part E: state handles replace sessions in this revision.
@@ -539,6 +557,27 @@ def main():
           str(int(sequential.split("-")[1]) - 1))
     check("bound, random handles: does the handle count anything", "no",
           "no" if not first_cart_after_others(True)[5:].isdigit() else "yes")
+
+    print()
+    print("Part H: a cached upstream token, and who it names.")
+    second_user = mint({"iss": SHARED_AS, "aud": MCP_SERVER, "sub": "user-99",
+                        "scope": "customers:read", "exp": NOW + 300}, as_key)
+
+    def two_users(cache):
+        server = McpServer(MCP_SERVER, as_key, scopes=tools, upstream_cache=cache)
+        server.upstream = upstream
+        first = server.call("fetch_customer", for_mcp)
+        return first, server.call("fetch_customer", second_user), server
+
+    first, shared_reply, _ = two_users("shared")
+    check("user-41 first, cache keyed by scope alone", "upstream says: 200 served "
+          "https://mcp.exampletools.example/mcp for user-41", first)
+    check("  then user-99", "upstream says: 200 served "
+          "https://mcp.exampletools.example/mcp for user-41", shared_reply)
+    _, per_user_reply, per_user = two_users("per_user")
+    check("the same two, cache keyed by user and scope", "upstream says: 200 served "
+          "https://mcp.exampletools.example/mcp for user-99", per_user_reply)
+    check("  tokens in that cache", "2", str(len(per_user.upstream_tokens)))
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()
