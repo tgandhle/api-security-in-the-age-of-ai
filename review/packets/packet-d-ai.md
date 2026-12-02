@@ -12,7 +12,7 @@ Scope: MCP authorization, agent-to-agent, prompt injection and output handling, 
 | 22 | Prompt injection and output handling | 30 | 13 |
 | 23 | Agent authority and approvals | 19 | 10 |
 | 24 | Data in model context | 18 | 9 |
-| 25 | Supply chain, retrieval, and memory | 23 | 9 |
+| 25 | Supply chain, retrieval, and memory | 24 | 10 |
 | 31 | Agent code execution and containment | 32 | 10 |
 | 32 | Model and artifact supply chain | 26 | 10 |
 
@@ -421,8 +421,9 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **25-B4** Decide which origins may inform a decision, and keep the rest out of decision-bearing retrieval.
 - **25-B5** Treat ranking adjustments as a quality measure and never report them as a control.
 - **25-B6** Record source and origin on every memory write.
-- **25-B7** Sweep memory when a document is withdrawn, because deletion from the index is not remediation.
-- **25-B8** Enumerate every route that can write to the index, with who can use each one.
+- **25-B7** Return a memory only to the tenant it was written for.
+- **25-B8** Sweep memory when a document is withdrawn, because deletion from the index is not remediation.
+- **25-B9** Enumerate every route that can write to the index, with who can use each one.
 
 ### Alternatives (Option)
 
@@ -456,6 +457,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | ret-07 | High | `always` | **Every write route into the index is enumerated and reviewed** An upload form that feeds retrieval is an authorization decision. |
 | ret-08 | High | `retrieval_memory` | **Retrieval activity is logged with a stated retention** OWASP LLM09:2026 recommends immutable logs of retrieval activity. |
 | ret-09 | Medium | `retrieval_memory` | **No ranking adjustment is reported as a security control** State the margin it changes. In the lab it was 0.08 to 0.06, with the order unchanged. |
+| ret-10 | Critical | `retrieval_memory` | **Memory is scoped to the tenant it was written for** A memory written while serving one tenant is returned only to that tenant. Origin does not decide this: another tenant's internal claim is trusted and still not yours. Test it with two tenants sharing one store. |
 
 ## Module 31: Agent code execution and containment
 
