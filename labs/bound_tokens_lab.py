@@ -8,7 +8,8 @@ Part A is the bearer baseline. Part B binds the token to a key the client
 holds, at the application layer, with DPoP. Part C binds it to a client
 certificate, at the transport layer, with mutual TLS. Part D is the honest
 limit: neither one helps once the attacker has the key as well, and neither
-one notices a withdrawn grant.
+one notices a withdrawn grant. Part E is two clients sharing one jti store,
+keyed by jti alone and then by key thumbprint and jti.
 
 The TLS layer is simulated. A real resource server takes the client
 certificate from its TLS implementation, as RFC 8705 section 3 requires;
@@ -27,6 +28,7 @@ import base64
 import datetime
 import hashlib
 import json
+import secrets
 import sys
 
 try:
@@ -120,7 +122,11 @@ def issue(signing_key, confirmation=None):
                   lambda body: signing_key.sign(body, padding.PKCS1v15(), hashes.SHA256()))
 
 
-def make_proof(key, method, url, token=None, jti="p-1", iat=NOW, typ="dpop+jwt", bind_ath=True):
+def make_proof(key, method, url, token=None, jti=None, iat=NOW, typ="dpop+jwt", bind_ath=True):
+    # RFC 9449 section 4.2: at least 96 bits of pseudorandom data, so no other
+    # proof will carry the same jti. token_urlsafe(12) is 96 bits.
+    if jti is None:
+        jti = secrets.token_urlsafe(12)
     header = {"alg": "ES256", "typ": typ, "jwk": ec_jwk(key.public_key())}
     payload = {"jti": jti, "htm": method, "htu": url, "iat": iat}
     if token is not None and bind_ath:
@@ -129,12 +135,16 @@ def make_proof(key, method, url, token=None, jti="p-1", iat=NOW, typ="dpop+jwt",
 
 
 class ResourceServer:
-    """Validates the token, then a jkt or x5t#S256 binding if the token declares one."""
+    """Validates the token, then a jkt or x5t#S256 binding if the token declares one.
+
+    scope_proofs  record each proof jti with the key thumbprint that signed it
+    """
 
     proof_window = 60
 
-    def __init__(self, issuer_public_key):
+    def __init__(self, issuer_public_key, scope_proofs=True):
         self.issuer_public_key = issuer_public_key
+        self.scope_proofs = scope_proofs
         self.seen_proofs = set()
         self.revoked = set()
 
@@ -197,9 +207,13 @@ class ResourceServer:
             return "reject: proof outside the window"
         if claims.get("ath") != ath(token):
             return "reject: ath mismatch"
-        if claims.get("jti") in self.seen_proofs:
+        # Clients choose their own jti values. Keyed by key thumbprint as well,
+        # one client's jti cannot refuse another client's proof, even when a
+        # client ignores section 4.2 and counts.
+        slot = (confirmation["jkt"], claims.get("jti")) if self.scope_proofs else claims.get("jti")
+        if slot in self.seen_proofs:
             return "reject: proof jti already used"
-        self.seen_proofs.add(claims.get("jti"))
+        self.seen_proofs.add(slot)
         return "accept"
 
     def _check_mtls(self, confirmation, certificate):
@@ -241,25 +255,25 @@ def main():
     print("Part B: DPoP, bound to a key at the application layer.")
 
     dpop_token = issue(issuer_key, {"jkt": jkt(ec_jwk(client_key.public_key()))})
-    good_proof = make_proof(client_key, "GET", TARGET, dpop_token, jti="p-1")
+    good_proof = make_proof(client_key, "GET", TARGET, dpop_token)
     check("the real client, with a fresh proof", "accept",
           server.call(dpop_token, proof=good_proof))
     check("stolen token, no proof at all", "reject: DPoP proof required",
           server.call(dpop_token))
     check("stolen token, the attacker's own key", "reject: proof key not bound to token",
-          server.call(dpop_token, proof=make_proof(attacker_key, "GET", TARGET, dpop_token, jti="p-2")))
+          server.call(dpop_token, proof=make_proof(attacker_key, "GET", TARGET, dpop_token)))
     check("stolen token and the captured proof", "reject: proof jti already used",
           server.call(dpop_token, proof=good_proof))
     check("proof made for a different method", "reject: htm mismatch",
-          server.call(dpop_token, proof=make_proof(client_key, "POST", TARGET, dpop_token, jti="p-3")))
+          server.call(dpop_token, proof=make_proof(client_key, "POST", TARGET, dpop_token)))
     check("proof made for a different URL", "reject: htu mismatch",
-          server.call(dpop_token, proof=make_proof(client_key, "GET", "https://api.hotel.example/transfer", dpop_token, jti="p-4")))
+          server.call(dpop_token, proof=make_proof(client_key, "GET", "https://api.hotel.example/transfer", dpop_token)))
     check("proof created outside the window", "reject: proof outside the window",
-          server.call(dpop_token, proof=make_proof(client_key, "GET", TARGET, dpop_token, jti="p-5", iat=NOW - 600)))
+          server.call(dpop_token, proof=make_proof(client_key, "GET", TARGET, dpop_token, iat=NOW - 600)))
     check("proof not bound to this access token", "reject: ath mismatch",
-          server.call(dpop_token, proof=make_proof(client_key, "GET", TARGET, dpop_token, jti="p-6", bind_ath=False)))
+          server.call(dpop_token, proof=make_proof(client_key, "GET", TARGET, dpop_token, bind_ath=False)))
     check("the real client's next request", "accept",
-          server.call(dpop_token, proof=make_proof(client_key, "GET", TARGET, dpop_token, jti="p-7")))
+          server.call(dpop_token, proof=make_proof(client_key, "GET", TARGET, dpop_token)))
 
     print()
     print("Part C: mutual TLS, bound to a certificate at the transport layer.")
@@ -276,10 +290,33 @@ def main():
     print("Part D: what binding does not fix.")
 
     check("the attacker stole the private key too", "accept",
-          server.call(dpop_token, proof=make_proof(client_key, "GET", TARGET, dpop_token, jti="p-8")))
+          server.call(dpop_token, proof=make_proof(client_key, "GET", TARGET, dpop_token)))
     server.revoked.add("tok-0001")
     check("bound token after the grant is withdrawn", "accept",
           server.call(mtls_token, certificate=client_cert))
+
+    print()
+    print("Part E: two clients, one jti store.")
+
+    rail_key = ec.generate_private_key(ec.SECP256R1())
+
+    def pair(scope):
+        shared = ResourceServer(issuer_key.public_key(), scope_proofs=scope)
+        air_token = issue(issuer_key, {"jkt": jkt(ec_jwk(client_key.public_key()))})
+        rail_token = issue(issuer_key, {"jkt": jkt(ec_jwk(rail_key.public_key()))})
+        # Both clients count their jti values, which section 4.2 forbids.
+        air = make_proof(client_key, "GET", TARGET, air_token, jti="p-1")
+        rail = make_proof(rail_key, "GET", TARGET, rail_token, jti="p-1")
+        verdicts = [shared.call(air_token, proof=air), shared.call(rail_token, proof=rail)]
+        return shared, verdicts, rail_token, rail
+
+    _, by_jti, _, _ = pair(False)
+    check("two keys, jti p-1, keyed by jti alone",
+          "['accept', 'reject: proof jti already used']", str(by_jti))
+    scoped, by_key, rail_token, rail = pair(True)
+    check("the same two, keyed by jkt and jti", "['accept', 'accept']", str(by_key))
+    check("  the second client's proof sent again", "reject: proof jti already used",
+          scoped.call(rail_token, proof=rail))
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()

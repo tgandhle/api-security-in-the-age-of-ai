@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "74d722d7415cabe0",
+  "data_version": "e6c4e3fd74549d19",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -3275,7 +3275,7 @@
       "id": "bind-03",
       "severity": "High",
       "title": "Proof replay is prevented by recording jti across all instances",
-      "detail": "Recorded only after every other check passes. A shared store, not per-instance memory. Test replay against a second instance.",
+      "detail": "Recorded only after every other check passes. A shared store, not per-instance memory, keyed by the proof key's thumbprint and jti. Test replay against a second instance.",
       "lesson": "Sender-constrained tokens",
       "lesson_path": "topics/sender-constrained-tokens/index.html#reference",
       "applicability": {
