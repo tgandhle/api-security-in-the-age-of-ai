@@ -41,6 +41,7 @@ DESIGN = {
     "credential_inventory": UNKNOWN,
     # Part 2, deciding what they may do
     "object_check": "after-load",
+    "list_filter": UNKNOWN,
     "response_fields": "declared-list",
     "idempotency": "none",
     # Part 3, edges and boundaries
@@ -82,12 +83,18 @@ RULES = [
     ("bola-01", "Critical", 9, "object_check",
      lambda d: d["object_check"] != "after-load",
      "Handlers do not compare the caller with the owner on the loaded object"),
+    ("bola-03", "Critical", 9, "list_filter",
+     lambda d: d["list_filter"] != "in-query",
+     "List endpoints do not filter by the caller in the query"),
     ("prop-04", "Critical", 10, "response_fields",
      lambda d: d["response_fields"] != "declared-list",
      "Responses are not built from a declared field list"),
     ("flow-01", "High", 11, "idempotency",
      lambda d: d["idempotency"] == "none",
      "Non-idempotent operations accept no idempotency key"),
+    ("flow-04", "High", 11, "idempotency",
+     lambda d: d["idempotency"] == "key-unscoped",
+     "Idempotency keys are not scoped to the caller and bound to the payload"),
     ("gw-01", "High", 12, "services_authenticate_themselves",
      lambda d: not d["services_authenticate_themselves"],
      "Services do not authenticate for themselves on every path"),
@@ -155,8 +162,9 @@ ALLOWED = {
     "token_audience_checked": bool,
     "credential_inventory": bool,
     "object_check": {"after-load", "before-load", "none"},
+    "list_filter": {"in-query", "after-fetch", "in-client"},
     "response_fields": {"declared-list", "whole-object"},
-    "idempotency": {"none", "idempotency-key"},
+    "idempotency": {"none", "key-scoped-and-bound", "key-unscoped"},
     "services_authenticate_themselves": bool,
     "limits_before_parser": bool,
     "egress_allowlist": bool,
@@ -263,14 +271,14 @@ def main():
 
     print("Part A: what the design document says, and does not.")
     facts = [k for k in DESIGN if k != "name"]
-    check("facts the harness asks about", "24", str(len(facts)))
+    check("facts the harness asks about", "25", str(len(facts)))
     check("  answered in the design", "20",
           str(len([k for k in facts if DESIGN[k] is not UNKNOWN])))
-    check("  left unanswered", "4",
+    check("  left unanswered", "5",
           str(len([k for k in facts if DESIGN[k] is UNKNOWN])))
-    check("rules that could be evaluated", "19", str(len(RULES)
+    check("rules that could be evaluated", "20", str(len(RULES)
                                                     - len(unanswered)))
-    check("rules blocked on a missing answer", "4", str(len(unanswered)))
+    check("rules blocked on a missing answer", "5", str(len(unanswered)))
 
     print()
     print("Part B: findings, worst first.")
@@ -302,19 +310,21 @@ def main():
 
     print()
     print("Part C: the questions the design does not answer.")
-    check("unanswered questions", "4", str(len(unanswered)))
-    check("  their check ids", "['ctr-02', 'gw-01', 'ret-08', 'life-01']",
+    check("unanswered questions", "5", str(len(unanswered)))
+    check("  their check ids",
+          "['bola-03', 'ctr-02', 'gw-01', 'ret-08', 'life-01']",
           str([u[0] for u in unanswered]))
     check("  the facts they needed",
-          "['limits_before_parser', 'services_authenticate_themselves', "
+          "['list_filter', 'limits_before_parser', "
+          "'services_authenticate_themselves', "
           "'retrieval_logging', 'credential_inventory']",
           str([u[3] for u in unanswered]))
-    check("  severity of the worst one", "High",
+    check("  severity of the worst one", "Critical",
           unanswered[0][1] if unanswered else "none recorded")
     check("if they were counted as passes, findings would read", "14",
           str(len(findings)))
-    check("  and the review would be silent about", "4", str(len(unanswered)))
-    check("the honest total of open items", "18",
+    check("  and the review would be silent about", "5", str(len(unanswered)))
+    check("the honest total of open items", "19",
           str(len(findings) + len(unanswered)))
 
     print()
@@ -335,7 +345,7 @@ def main():
           str(len(findings) - len(after)))
     check("critical ids remaining", "['out-06']",
           str([f[0] for f in after if f[1] == "Critical"]))
-    check("  unanswered questions, unchanged", "4", str(len(still_unanswered)))
+    check("  unanswered questions, unchanged", "5", str(len(still_unanswered)))
     # Every change above was a setting or a few lines, chosen by effort.
     # Six of the eight findings left need a design decision: key
     # distribution for agent cards, what an approval binds, a token
@@ -353,16 +363,16 @@ def main():
     print()
     print("Part E: what this review did and did not cover.")
     assessed, partial, blocked = coverage(DESIGN)
-    check("modules fully assessed", "15", str(len(assessed)))
+    check("modules fully assessed", "14", str(len(assessed)))
     check("modules blocked on a missing answer", "3", str(len(blocked)))
     check("  which ones", "[8, 12, 13]", str(blocked))
-    check("modules partly assessed, named", "[25]", str(partial))
+    check("modules partly assessed, named", "[9, 25]", str(partial))
     modules_with_findings = sorted({f[2] for f in findings})
     check("modules with at least one finding", "12",
           str(len(modules_with_findings)))
     clean = sorted(set(assessed) - set(modules_with_findings))
-    check("modules assessed and clean", "[1, 9, 10, 16]", str(clean))
-    check("  so the report's first line is", "18 open items, 4 unanswerable",
+    check("modules assessed and clean", "[1, 10, 16]", str(clean))
+    check("  so the report's first line is", "19 open items, 5 unanswerable",
           "%d open items, %d unanswerable"
           % (len(findings) + len(unanswered), len(unanswered)))
 
