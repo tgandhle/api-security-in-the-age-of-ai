@@ -354,9 +354,9 @@ Part E: the fixed build, and what the harness cannot see.
 
 Part F: every finding as a regression record, on v1, v2, v3.
 46. REG-01 bola-02, 1 request, expect 404, then confirm               ['fail', 'pass', 'pass']
-47. REG-02 prop-02, 1 request, expect 403                             ['fail', 'pass', 'pass']
-48. REG-03 ctr-07, 1 request, expect 400                              ['fail', 'pass', 'pass']
-49. REG-04 cfg-01, 1 request, expect 400                              ['fail', 'pass', 'pass']
+47. REG-02 prop-02, 1 request, expect 403, then confirm               ['fail', 'pass', 'pass']
+48. REG-03 ctr-07, 1 request, expect 400, then confirm                ['fail', 'pass', 'pass']
+49. REG-04 cfg-01, 1 request, expect 400, then confirm                ['fail', 'pass', 'pass']
 50. REG-05 prop-01, 2 requests, expect 200                            ['fail', 'pass', 'pass']
 51. REG-06 cfg-06, 1 request, expect 404                              ['fail', 'pass', 'pass']
 52. REG-07 flow-03, 2 requests, expect 409                            ['fail', 'fail', 'pass']
@@ -380,7 +380,7 @@ all 62 lab checks passed</code></pre>
 <p>Checks 19 to 28 are the generated inputs: 69 that must be refused and 7 that must be accepted. Five are accepted that should not be, two get a 500, and the same two show a file path. Check 27 groups them into three findings. Check 28 is the read-back that turns "the API accepted an extra property" into "a customer set their own tier".</p>
 <p>Checks 29 to 34 are the inventory. Seventy requests, eight that answer, one that the description does not list and one that the description lists and nothing answers. Check 34 is the lab checking itself: the harness reported the six planted flaws and nothing else, so a false positive would fail the lab.</p>
 <p>Checks 35 to 45 are the limit. On v2 the harness reports nothing and the functional suite still passes. Checks 38 and 39 are the detection test: 27 refusals received, 27 events logged. Then checks 40 and 41: the build with no findings refunds one booking twice. Check 42 is the same two requests on v3.</p>
-<p>Checks 46 to 54 replay each finding as a stored record on all three builds. REG-07 is the only one that still fails on v2. REG-01 does what its re-test row says: after <code>cust-b</code>'s <code>DELETE</code> is refused with <code>404</code>, the owner reads the booking and it must still be <code>confirmed</code>. A build that cancels the booking and then answers <code>404</code> passes a record that checks the status alone. With the extra read, REG-01 fails on it.</p>
+<p>Checks 46 to 54 replay each finding as a stored record on all three builds. REG-07 is the only one that still fails on v2. REG-01 does what its re-test row says: after <code>cust-b</code>'s <code>DELETE</code> is refused with <code>404</code>, the owner reads the booking and it must still be <code>confirmed</code>. A build that cancels the booking and then answers <code>404</code> passes a record that checks the status alone. With the extra read, REG-01 fails on it. REG-02 to REG-04 do the same for every other refused request. After the customer's refund is refused, the agent makes the same refund and must be told it is the first, <code>refunded</code> 300, because the API has no read path for a refund. After the over-long note is refused, the seat is still <code>12A</code>. After the malformed transfer is refused, <code>acct-a</code> still has 60000 miles. Measured on three builds the lab does not run, each of which makes the change and then refuses: the records that checked status alone passed on v2 and v3, and with the confirm step each fails on all three builds.</p>
 <p>Checks 55 to 62 are Part G. v4 is v3 behind a response cache keyed by method and path. Checks 55 to 57 are everything above, on v4: eight functional passes, no findings, no regression record failing. Check 59 is the two-caller test on one pair: <code>cust-b</code> asking for <code>acct-a</code>'s object gets <code>404</code> on a fresh API and <code>200</code> right after <code>cust-a</code> asked, and check 60 is what that <code>200</code> carries, <code>acct-a</code>'s email. Check 61 names both reads, and check 62 runs the same test on v3 and finds nothing, so the test does not fire on an API without the cache.</p>
 <p><strong>Try next:</strong></p>
 <ul>
@@ -527,6 +527,7 @@ all 62 lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>The description is compared with what answers on every change, in both directions.</li>
 <li><span class="label base">Baseline</span>Besides the matrix, every read limited to its owner is sent by the owner and then by another caller on the same instance, and the second answer is compared with the one that caller gets on a fresh instance. A difference is a finding.</li>
 <li><span class="label base">Baseline</span>Each finding records the request, the expected and observed results, the control that failed and how to re-test. Each is kept as an automated test that runs on every change.</li>
+<li><span class="label base">Baseline</span>A regression record for a refused request also confirms, with a second request, that the refused one changed nothing.</li>
 <li><span class="label base">Baseline</span>Report "the cases run were refused", with the cases. Never report "no vulnerabilities".</li>
 <li><span class="label opt">Option</span>Randomly generated inputs in larger numbers. They widen the search for 5xx answers and crashes. Record the seed, and keep them out of shared environments unless the rate is agreed.</li>
 <li><span class="label opt">Option</span>A penetration test by people who did not build the API, with the description and the source. It finds what nobody wrote a case for. It samples and does not prove.</li>
