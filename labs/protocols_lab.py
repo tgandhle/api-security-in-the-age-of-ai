@@ -26,6 +26,9 @@ that follows, and the protocol-specific control.
           event and a forged event id; a resume with Last-Event-ID replays
           another customer's events; a stream outlives the session; one
           customer holds 500 streams open.
+  Part E  What an event id says. Ids from one sequence that all customers
+          share tell each customer how many events went to someone else;
+          opaque ids say nothing and still let a stream resume.
 
 Nothing here opens a socket, and no GraphQL, gRPC, WebSocket or
 server-sent events library is used. Each protocol is a small model in plain
@@ -59,8 +62,9 @@ Deliberate simplifications:
     browser's rules from the HTML Standard, section 9.2.6, except the retry
     field and the byte order mark, which the lab never sends. The CORS check
     is reduced to the two response headers it reads, and no preflight is
-    sent. The browser attaches the cookie by host, as in Part C. Every event
-    id is the next number in one log that all customers share.
+    sent. The browser attaches the cookie by host, as in Part C. In Part D
+    and the first checks of Part E, every event id is the next number in a log
+    all customers share. Part E then switches to opaque random ids.
   * Passwords, session ids, tokens and tickets are random per run and are
     never printed.
 
@@ -856,6 +860,7 @@ class SseServer:
         "recheck": False,              # check the session before each event is sent
         "max_streams": None,           # open streams per customer
         "max_age": None,               # seconds a stream may stay open
+        "ids": "sequence",             # sequence (one counter for everyone) | random
     }
 
     def __init__(self, **config):
@@ -880,15 +885,20 @@ class SseServer:
         return ticket
 
     def publish(self, audience, kind, payload):
-        """Every event gets the next number as its id, whoever it is for."""
-        self.log.append((len(self.log) + 1, tuple(audience), kind, payload))
+        """With ids "sequence", every event gets the next number as its id,
+        whoever it is for. With "random", an id that carries no count."""
+        if self.config["ids"] == "random":
+            event_id = "e-" + secrets.token_hex(8)
+        else:
+            event_id = len(self.log) + 1
+        self.log.append((event_id, tuple(audience), kind, payload))
 
     def encode(self, event_id, kind, payload):
         if self.config["encode"] == "json":
             payload = json.dumps(payload)           # escapes CR and LF as \\r and \\n
         elif self.config["encode"] == "strip_lf":
             payload = payload.replace("\n", " ")
-        return "id: %d\nevent: %s\ndata: %s\n\n" % (event_id, kind, payload)
+        return "id: %s\nevent: %s\ndata: %s\n\n" % (event_id, kind, payload)
 
     def caller(self, url, headers):
         path, _, query = url.partition(SSE_PATH)[2].partition("?")
@@ -922,8 +932,15 @@ class SseServer:
         self.streams.append(stream)
         after = headers.get("Last-Event-ID")
         if after is not None:
-            for event in self.log:
-                if event[0] > int(after) and (cfg["replay"] == "all" or customer in event[1]):
+            if cfg["ids"] == "random":
+                # An opaque id is found by position. One the server never
+                # issued replays nothing.
+                ids = [str(e[0]) for e in self.log]
+                missed = self.log[ids.index(after) + 1:] if after in ids else []
+            else:
+                missed = [e for e in self.log if e[0] > int(after)]
+            for event in missed:
+                if cfg["replay"] == "all" or customer in event[1]:
                     stream.text += self.encode(event[0], event[2], event[3])
         stream.cursor = len(self.log)
         return 200, dict(cors, **{"Content-Type": "text/event-stream"}), stream
@@ -1503,6 +1520,36 @@ def main():
 
     record("one customer opens 500 streams: open, refused", (500, 0), open_streams())
     record("  with at most 5 open streams per customer", (5, 495), open_streams(max_streams=5))
+
+    # ---------------- Part E: what an event id says -------------------------
+    section("Part E: What an event id says.")
+
+    def ana_ids(ids):
+        server = SseServer(replay="caller", ids=ids)
+        sid = server.sign_in("c-ana")
+        server.sign_in("c-ben")
+        status, _, stream = server.get(SSE_URL, {"Cookie": "sid=" + sid})
+        server.publish(["c-ana"], "booking", "BK1001 gate B12")
+        server.publish(["c-ben"], "booking", "BK2001 seat 14C")
+        server.publish(["c-ben"], "booking", "BK2001 meal")
+        server.publish(["c-ana"], "booking", "BK1001 boarding")
+        server.push()
+        return server, sid, re.findall(r"^id: (.*)$", stream.text, re.M)
+
+    _, _, shared_ids = ana_ids("sequence")
+    record("ids from one sequence: the ids Ana's stream carries", ["1", "4"], shared_ids)
+    record("  events for other customers, read from the gap between them", 2,
+           int(shared_ids[1]) - int(shared_ids[0]) - 1)
+    server, sid, opaque = ana_ids("random")
+    record("random ids: any of Ana's ids a number that counts", False,
+           any(i.isdigit() for i in opaque))
+    server.publish(["c-ben"], "booking", "BK2001 upgrade")
+    server.publish(["c-ana"], "booking", "BK1001 gate change")
+    server.publish(["c-ana"], "booking", "BK1001 departed")
+    _, _, resumed = server.get(SSE_URL, {"Cookie": "sid=" + sid, "Last-Event-ID": opaque[-1]})
+    record("  Ana resumes from her last random id: the events replayed",
+           ["BK1001 gate change", "BK1001 departed"],
+           re.findall(r"^data: (.*)$", resumed.text, re.M))
 
     width = max(len(label) for label, _, _ in RESULTS if label is not None)
     for label, expected, actual in RESULTS:
