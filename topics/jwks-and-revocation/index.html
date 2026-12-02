@@ -72,6 +72,7 @@ unknown kid after a refresh      n/a              reject, unknown kid</code></pr
 <li>Look up the <code>kid</code> from the token header. Use it only to select from keys you already trust; never to fetch anything.</li>
 <li>If the <code>kid</code> is missing from the set, allow one bounded refresh, with request coalescing so concurrent misses cause one fetch, and a cooldown so a stream of unknown <code>kid</code> values cannot drive a fetch storm against your issuer.</li>
 <li>If two eligible keys share that <code>kid</code>, reject as ambiguous. Do not select by array order.</li>
+<li>If you trust more than one issuer, keep a key set per issuer and look the <code>kid</code> up only in the set of the issuer the token names. A <code>kid</code> found in any set you hold lets one trusted issuer sign tokens that claim to come from another.</li>
 <li>Check the key is meant for this job: <code>use</code> of <code>sig</code>, and an <code>alg</code> your profile allows. A key published for encryption is not a verification key.</li>
 <li>Verify the <a href="../../glossary/index.html#signature">signature</a>, then apply the module 5 profile in full.</li>
 <li>For anything where a withdrawn grant must stop working sooner than the token expires, consult current state as well. That is <a href="../../glossary/index.html#introspection">introspection</a>, a denylist, or a <a href="../../glossary/index.html#api-gateway">gateway</a> lookup, and it is a separate decision with its own freshness.</li>
@@ -160,6 +161,7 @@ unknown kid after a refresh      n/a              reject, unknown kid</code></pr
 <li>Requests past the limit, which must still cause one fetch per back-off and not one per request.</li>
 <li>The endpoint coming back after the limit, where the first successful refresh must restore service without a restart.</li>
 <li>A healthy endpoint over several hours, including a quiet period longer than the limit, which must never reject for staleness.</li>
+<li>Where more than one issuer is trusted, a token signed with one issuer's key that names the other issuer, which must be refused.</li>
 <li>A healthy endpoint and no requests at all, where the background task must fetch once per maximum age, not once per wake-up and not never.</li>
 <li>A key endpoint that goes down after an hour with no requests, where the first request must be accepted from the set the background task loaded. Stop the task and repeat it: the same request must now be rejected with the staleness reason.</li>
 <li>That outage going on with no requests, where the background task must cause one fetch per back-off, not one per wake-up.</li>
@@ -234,6 +236,13 @@ Part D: background refresh.
 37. outage goes on, the stale set is served to  last accept: 6599 s
 38. key removed, learned with no request        reject: unknown kid
 
+Part E: two trusted issuers.
+39. partner's key, iss says hotel, any key set  accept
+40.   the same token, the hotel's key set only  reject: unknown kid
+41. both use kid key-1, partner token, any set  reject: signature check failed
+42.   the same token, the partner's key set     accept
+43.   the hotel's own token, its own key set    accept
+
 all lab checks passed</code></pre>
 <div class="prose">
 <p>Check 11 is the one worth sitting with. The issuer emptied its key set, which is what you would do if a signing key leaked, and the cache honoured it. A verifier that treats an empty set as "nothing to learn here" keeps accepting the compromised key indefinitely, and nothing in its logs looks wrong. Compare it with checks 12 and 14, where the refresh genuinely failed and keeping the old set is the right answer.</p>
@@ -244,6 +253,7 @@ all lab checks passed</code></pre>
 <p>Checks 33 to 38 are the same cache on an API with no traffic. Each cache is loaded by one request at 0, and every time is in seconds after that. In check 33 nothing refreshes the set for an hour, the endpoint goes down at 3599 seconds, and the first request, at 3600, is rejected. An outage one second old rejects every caller. Checks 34 to 37 repeat that timeline with a background task that wakes every 10 seconds and calls <code>tick()</code>. Check 34 is the quiet hour: 359 wake-ups cause five fetches, one per maximum age. Check 35 is the same first request at 3600 seconds, now accepted, because the last successful load was at 3000. Check 36 is the first 600 seconds of the outage: 60 wake-ups cause 10 fetches, one per back-off. Check 37 is the outage going on, with one request a second: the stale set is last served at 6599 seconds, which is 3599 seconds after the load at 3000 and 3000 seconds after the outage began. Check 38 is a removed key. The issuer removes it, no request arrives, the task learns of it at 600 seconds, the endpoint goes down at 601, and the first request for that key, at 610, is rejected. The lab starts no thread and no timer: it calls <code>tick()</code> itself as it moves the clock.</p>
 <p>What the background refresh buys and costs, measured with one request a second once the outage has begun. On a quiet API, across 11 outage start times, the stale set was served for between 3000 and 3599 seconds after the outage began. With <code>tick()</code> switched off the set loaded at 0 was served until 3600 seconds and no later: an outage from 3000 seconds got 600 seconds, and one from 3600 got none. The removed key in check 38 is accepted at 610 seconds with <code>tick()</code> switched off, and goes on verifying to 3599. The worst case does not move: a key removed just after the background load at 3000 seconds, with the endpoint down from 3001, last verifies at 6599, which is 3599 seconds after that load. The cost is 144 fetches in 24 hours from one verifier that receives no requests, where there were none before. With one request a second it adds nothing: 12 fetches in two hours, with or without it.</p>
 <p>Checks 28, 31 and 32 are the revocation bound made visible: local validation never notices, the introspection cache extends the window by its TTL, and only after that does the token stop working.</p>
+<p>Checks 39 to 43 trust two issuers: the hotel's own and a partner's, each with its own key set. The partner signs a token with its own key and writes the hotel's issuer into it. Looking the <code>kid</code> up in every set the verifier holds, check 39 accepts it, so the partner can mint tokens as the hotel. Looking it up only in the hotel's set, check 40 refuses it. When both issuers publish <code>key-1</code>, the lookup across sets finds the hotel's key first, so check 41 also refuses the partner's own genuine token. Per issuer, checks 42 and 43 accept each issuer's own.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>In <code>KeyCache._absorb</code>, keep the old keys when the new set is empty. Check 11 flips to accept. You have just built the defect this module exists for.</li>
@@ -395,6 +405,7 @@ all lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>Set a hard limit on staleness. Once the last successful load is as old as the limit, serve no key from the set and reject every token with a distinct reason until a refresh succeeds, still retrying at the back-off rate. This fails closed: a removed key cannot outlast the limit, and a longer outage of the key endpoint rejects every caller.</li>
 <li><span class="label base">Baseline</span>Run the scheduled refresh from a background task as well as on requests, with the same back-off, so the last successful load stays within about one maximum age on an API with no traffic. An outage then starts with at least the staleness limit less one maximum age still to run. The cost is one fetch per maximum age from every verifier instance, whatever the traffic. It does not shorten the worst case for a removed key during an outage.</li>
 <li><span class="label base">Baseline</span>Reject a <code>kid</code> that matches more than one eligible key rather than selecting by array order, and report it as an issuer fault.</li>
+<li><span class="label base">Baseline</span>Cache keys per issuer, and select a key only from the set of the issuer the token names.</li>
 <li><span class="label base">Baseline</span>State the revocation bound as a sum of the token lifetime and every cache TTL on the path, and test it by disabling an account and timing the result.</li>
 <li><span class="label opt">Option</span>Use introspection or a denylist at the resource server when the revocation bound must be shorter than the token lifetime. The cost is a live dependency on the authorization server.</li>
 <li><span class="label opt">Option</span>Serve the stale key set with a much longer limit, or none, where rejecting every caller is the worse failure and the path to the key endpoint is hard for an attacker to block. The cost is that a removed key verifies for as long as the endpoint is unreachable. Write that into the revocation bound and alert on the outage.</li>
@@ -412,6 +423,7 @@ all lab checks passed</code></pre>
 <li data-check="jwks-06" data-severity="Medium"><strong>The revocation bound is documented as a sum and measured end to end</strong> <span>Token lifetime plus key cache age plus introspection cache TTL plus any gateway cache. During a key endpoint outage the key cache term can grow as far as the staleness limit, after which every token is rejected. Disable an account and time how long requests keep succeeding.</span></li>
 <li data-check="jwks-07" data-severity="High"><strong>Introspection caching states its blind window</strong> <span>A cached response is not used beyond its <code>exp</code>. The window during which a revoked token still works is written down and accepted.</span></li>
 <li data-check="jwks-08" data-severity="High"><strong>Key set retrieval is over TLS with certificate validation, and failures are alerted</strong> <span>A key endpoint that has been unreachable for longer than the maximum age is a security event, not just a latency blip.</span></li>
+<li data-check="jwks-09" data-severity="High"><strong>Keys are cached and selected per issuer</strong> <span>Where more than one issuer is trusted, the <code>kid</code> is looked up only in the key set of the issuer the token names. Test it with a token one issuer signs that names the other.</span></li>
 </ul>
 
 <h2>Sources</h2>

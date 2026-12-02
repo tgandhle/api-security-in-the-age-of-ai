@@ -15,6 +15,9 @@ withdrawn, and an introspection cache extends that window further.
 Part D: background refresh. The same cache, refreshed on its schedule by a task
 that runs whether or not a request arrives, on an API with no traffic.
 
+Part E: two trusted issuers. Whether a kid is looked up in the key set of the
+issuer the token names, or in every key set the verifier holds.
+
 The issuer's key endpoint and the introspection endpoint are stubs in this
 process. No sockets are opened. The clock is a variable, so every run prints the
 same thing.
@@ -322,6 +325,42 @@ class ResourceServer:
 RESULTS = []
 
 
+class IssuerVerifier:
+    """Accepts tokens from more than one issuer, each with its own key set."""
+
+    def __init__(self, caches, per_issuer=True):
+        self.caches = caches            # issuer -> KeyCache for its jwks_uri
+        self.per_issuer = per_issuer
+
+    def verify(self, token, clock):
+        header = header_of(token)
+        if header.get("alg") != "RS256":
+            return "reject: algorithm not allowed"
+        # The iss claim is read before the signature is checked, but only to
+        # choose which issuer's keys may verify it. The signature then has to
+        # come from that issuer's key set, or the claim is just text.
+        iss = claims_of(token).get("iss")
+        if iss not in self.caches:
+            return "reject: issuer not trusted"
+        if self.per_issuer:
+            jwk, reason = self.caches[iss].resolve(header.get("kid"))
+        else:
+            for cache in self.caches.values():
+                jwk, reason = cache.resolve(header.get("kid"))
+                if jwk is not None:
+                    break
+        if jwk is None:
+            return "reject: " + reason
+        if not signature_ok(token, public_key_from(jwk)):
+            return "reject: signature check failed"
+        claims = claims_of(token)
+        if AUDIENCE not in [claims["aud"]]:
+            return "reject: issuer or audience mismatch"
+        if clock[0] >= claims["exp"]:
+            return "reject: expired"
+        return "accept"
+
+
 def check(label, expected, actual):
     RESULTS.append((label, expected, actual))
     print("%2d. %-43s %s" % (len(RESULTS), label, actual))
@@ -595,6 +634,37 @@ def main():
     at(610)
     check("key removed, learned with no request", "reject: unknown kid",
           gone_verifier.verify(fresh(key_a, "hotel-a"), clock))
+
+    print()
+    print("Part E: two trusted issuers.")
+    partner_iss = "https://auth.partner.example"
+    partner_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    e_clock = [NOW]
+
+    def two_issuers(hotel_kid, partner_kid, per_issuer):
+        hotel_ep, partner_ep = KeyEndpoint(), KeyEndpoint()
+        hotel_ep.serve({"keys": [to_jwk(key_a.public_key(), hotel_kid)]})
+        partner_ep.serve({"keys": [to_jwk(partner_key.public_key(), partner_kid)]})
+        return IssuerVerifier({ISSUER: KeyCache(hotel_ep, e_clock),
+                               partner_iss: KeyCache(partner_ep, e_clock)},
+                              per_issuer=per_issuer)
+
+    # The partner's authorization server signs with its own key and writes
+    # the hotel's issuer into the token.
+    forged = make_token(partner_key, "partner-1", sub="admin")
+    check("partner's key, iss says hotel, any key set", "accept",
+          two_issuers("hotel-a", "partner-1", False).verify(forged, e_clock))
+    check("  the same token, the hotel's key set only", "reject: unknown kid",
+          two_issuers("hotel-a", "partner-1", True).verify(forged, e_clock))
+    # Both issuers happen to publish kid key-1.
+    partners_own = make_token(partner_key, "key-1", iss=partner_iss)
+    check("both use kid key-1, partner token, any set",
+          "reject: signature check failed",
+          two_issuers("key-1", "key-1", False).verify(partners_own, e_clock))
+    check("  the same token, the partner's key set", "accept",
+          two_issuers("key-1", "key-1", True).verify(partners_own, e_clock))
+    check("  the hotel's own token, its own key set", "accept",
+          two_issuers("key-1", "key-1", True).verify(make_token(key_a, "key-1"), e_clock))
 
     # Exact comparison. A prefix match would let a check pass for the wrong
     # reason, which is the bug this lab is about.
