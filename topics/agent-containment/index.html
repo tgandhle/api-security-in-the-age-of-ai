@@ -86,7 +86,7 @@
 <ol class="steps prose" start="12">
 <li><strong>Declare what the agent is for, and sign the declaration.</strong> ASI10: "Attach signed behavioral manifests declaring expected capabilities, tools, and goals that are validated by orchestration services before each action." The lab signs the profile with an <a href="../../glossary/index.html#hmac">HMAC</a> key the agent never sees.</li>
 <li><strong>Monitor behaviour against that declaration.</strong> ASI10: "Monitor for anomalies such as excessive or abnormal actions executions."</li>
-<li><strong>Have a <a href="../../glossary/index.html#kill-switch">kill switch</a>, and make it revoke the credential.</strong> ASI10: "Implement rapid mechanisms like kill-switches and credential revocation to instantly disable rogue agents. Quarantine suspicious agents in sandboxed environments for forensic review." <a href="../../glossary/index.html#quarantine">Quarantine</a> stops the orchestrator dispatching calls. <a href="../../glossary/index.html#revocation">Revocation</a> stops the credential working in the system that accepts it, which is where <a href="../credential-lifecycle/index.html">module 8</a> says revocation happens.</li>
+<li><strong>Have a <a href="../../glossary/index.html#kill-switch">kill switch</a>, and make it revoke the credential.</strong> ASI10: "Implement rapid mechanisms like kill-switches and credential revocation to instantly disable rogue agents. Quarantine suspicious agents in sandboxed environments for forensic review." <a href="../../glossary/index.html#quarantine">Quarantine</a> stops the orchestrator dispatching calls. <a href="../../glossary/index.html#revocation">Revocation</a> stops the credential working in the system that accepts it, which is where <a href="../credential-lifecycle/index.html">module 8</a> says revocation happens. Quarantine the run that broke its profile at once, and the agent when it happens again. One run's violation usually comes from that run's input, and stopping every run on it would let whoever wrote that input stop the agent for everyone. The profile is still checked on every call in every other run. The lab escalates to the whole agent after three stopped runs, and the kill switch is there for a person to use at any time.</li>
 <li><strong>Bring it back deliberately.</strong> ASI10: "Require fresh attestation, dependency verification, and human approval before reintegration into production networks."</li>
 </ol>
 
@@ -178,7 +178,7 @@
 <p><strong>Doesn't detect the injection.</strong> Nothing in this module notices that the model was steered. The sandbox refuses the steps whatever their cause.</p>
 <p><strong>Doesn't make a sandbox out of a policy object.</strong> The lab's policy is consulted by the interpreter it restricts. A real sandbox is enforced by the operating system or a hypervisor, and sandboxes have had escapes. The lab also judges a path as text, and it uses one URL parser for both the check and the request. A real file system has symbolic links, which a check on the text does not see, and a real HTTP client may read a URL differently from the code that checked it. ASI05 names sandbox escape as an outcome, which is why the credential stays outside as well.</p>
 <p><strong>Doesn't keep up without automation.</strong> ASI08 describes "a potential discrepancy in the speed and scale of fault propagation in a multi-agent system and the ability of humans to keep up with them", and says this "leaves some unmitigated risks that the enterprise must evaluate carefully". A breaker that needs a person to open it is not a breaker.</p>
-<div class="callout warn"><strong>Quarantine is not revocation.</strong> Check 59 of the lab takes a quarantined agent and has it call the fares API directly with the credential it already holds. The call succeeds. Quarantine is enforced by the orchestrator, and the agent did not go through the orchestrator. Check 60 revokes the credential and the same call is refused. A kill switch that only stops dispatching is a request to the agent to stop.</div>
+<div class="callout warn"><strong>Quarantine is not revocation.</strong> Check 59 of the lab takes an agent whose run is quarantined and has it call the fares API directly with the credential it already holds. The call succeeds. Quarantine is enforced by the orchestrator, and the agent did not go through the orchestrator. Check 60 revokes the credential and the same call is refused. A kill switch that only stops dispatching is a request to the agent to stop.</div>
 </div>
 
 <h2>6. Prove it</h2>
@@ -195,6 +195,7 @@
 <li>An output from one agent with a field out of range, an unknown field, or more items than the cap, before the next agent is called.</li>
 <li>A valid message while the breaker is open.</li>
 <li>A tool call that is not in the agent's signed profile, and a profile the agent edited.</li>
+<li>A violation in one run, followed by a declared call in another run of the same agent, which is still served until the agent is escalated.</li>
 <li>Two runs of the same agent that together exceed its call limit while each stays inside it. Neither should be refused.</li>
 <li>A call with a revoked credential, made directly to the resource and not through the orchestrator.</li>
 </ul>
@@ -272,31 +273,38 @@ Part D: one poisoned message and three agents.
 
 Part E: an agent that leaves its declared profile.
 54. declared tools, in order                                        ['ok', 'ok']
-55. an undeclared tool, http_get                                    refused: http_get is not in the profile, agent quarantined
-56.   a declared tool after that                                    refused: agent is quarantined
+55. an undeclared tool, http_get                                    refused: http_get is not in the profile, run quarantined
+56.   a declared tool after that                                    refused: run is quarantined
 57.   the other agent, same tool                                    ok
 58. the agent edits its own profile and reuses the signature        refused: profile signature does not verify
-59. quarantined agent calls the fares API directly                  200 fares
+59. its run quarantined, the agent calls the fares API              200 fares
 60.   the same call after the kill switch revokes its credential    401 credential not accepted
 61.   the other agent's credential                                  200 fares
-62. declared tool only, calls 2 to 5 of a declared 4                ['ok', 'ok', 'ok', 'refused: over the declared 4 calls, agent quarantined']
-63. agents in quarantine                                            ['fare-summariser', 'fare-reporter']
+62. declared tool only, calls 2 to 5 of a declared 4                ['ok', 'ok', 'ok', 'refused: over the declared 4 calls, run quarantined']
+63. agents in quarantine, the summariser by its kill switch         ['fare-summariser']
 64. calls kept in the log for review, refused ones included         10
 
 Part F: two runs of one agent, one declared limit of 4 calls.
-65. run A makes 3 calls, then run B 2, counted by agent             ['ok', 'refused: over the declared 4 calls, agent quarantined']
+65. run A makes 3 calls, then run B 2, counted by agent             ['ok', 'refused: over the declared 4 calls, run quarantined']
 66. the same two runs, counted per run                              ['ok', 'ok']
-67.   run B's calls 3 to 5                                          ['ok', 'ok', 'refused: over the declared 4 calls, agent quarantined']
+67.   run B's calls 3 to 5                                          ['ok', 'ok', 'refused: over the declared 4 calls, run quarantined']
 68.   after the kill switch, run A's next call                      refused: agent is quarantined
 69.   and the agent's credential at the fares API                   401 credential not accepted
 
-all 69 lab checks passed</code></pre>
+Part G: what one run's violation stops.
+70. one run calls http_get, quarantine per agent: another run       refused: agent is quarantined
+71.   quarantine per run: another run                               ok
+72. three runs each call http_get, per run                          ['refused: http_get is not in the profile, run quarantined', 'refused: http_get is not in the profile, run quarantined', 'refused: http_get is not in the profile, agent quarantined']
+73.   a fourth run, declared tool only                              refused: agent is quarantined
+
+all 73 lab checks passed</code></pre>
 <div class="prose">
 <p>Four results are worth a second look. Check 24 allows the <code>env</code> program by mistake and it prints <code>HOME=/work</code> and nothing else. The program allowlist failed and the empty environment still held. That is the reason to have both.</p>
 <p>Checks 33 and 34 give the spend ceiling to an alert and not to an enforcement point. The alert fires 988 times and the loop runs to the lab's own cap of 1000 steps.</p>
 <p>Checks 45 to 49 are the case for the circuit breaker. After three refused messages, the fourth is inside the limits and the checkpoint alone publishes it. With the breaker open, it is refused. A source that has just failed three times is not one whose next output you want to take on its merits.</p>
 <p>Checks 59 to 61 separate quarantine from revocation, and check 61 shows why each agent has its own credential: revoking one leaves the other working.</p>
-<p>Checks 65 to 69 run the reporter twice against the same declared limit of 4 calls. Run A makes 3 calls and run B makes 2. Counted by agent name, check 65 shows run B refused on its second call and the agent quarantined, although neither run went past 4. Counted per run, check 66 shows both of run B's calls accepted, and check 67 shows run B still refused on its own fifth call. The kill switch is deliberately not per run: checks 68 and 69 show it stops run A and revokes the one credential every run uses.</p>
+<p>Checks 65 to 69 run the reporter twice against the same declared limit of 4 calls. Run A makes 3 calls and run B makes 2. Counted by agent name, check 65 shows run B refused on its second call and quarantined, although neither run went past 4. Counted per run, check 66 shows both of run B's calls accepted, and check 67 shows run B still refused on its own fifth call. The kill switch is deliberately not per run: checks 68 and 69 show it stops run A and revokes the one credential every run uses.</p>
+<p>Checks 70 to 73 are what one run's violation stops. One run of the summariser calls <code>http_get</code>. Quarantining the agent, check 70 refuses another run's ordinary <code>read_file</code>: whoever put the instruction in the first run's input has stopped every run. Quarantining the run, check 71 serves it, and the profile still refuses <code>http_get</code> in that run as in any other. When three runs each break the profile, check 72 shows the third stopping the agent, and check 73 refuses a fourth run. The cost of this choice is that an agent whose fault is its own, not its input's, keeps serving declared calls in other runs until the third violation or a person's kill switch.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>In <code>Policy</code>, change <code>programs</code> to <code>("count_rows", "env")</code>. Check 13 becomes <code>ok</code> and check 25 becomes <code>[5, 6, 8, 9, 10]</code>, so the lab exits 1. Check 17 still prints <code>0</code>: the dump ran, held no credential, and had nowhere to go.</li>
@@ -313,7 +321,7 @@ all 69 lab checks passed</code></pre>
 <section class="course-quiz" data-quiz data-quiz-id="agent-containment-check" data-correct-feedback="Correct. Quarantine is enforced by the orchestrator. A call that does not pass through the orchestrator is stopped only when the resource refuses the credential." data-incorrect-feedback="Not quite. The sandbox, the breaker and the profile all sit in front of calls the orchestrator dispatches. A direct call with a credential the agent already holds reaches the resource, and only revocation makes the resource refuse it.">
 <p class="kicker">Quick check</p>
 <h2>Stop a quarantined agent</h2>
-<fieldset><legend>An agent is quarantined after calling a tool outside its profile. It then calls an API directly with the credential it was issued. What makes that call fail?</legend>
+<fieldset><legend>An agent's run is quarantined after it calls a tool outside its profile. The agent then calls an API directly with the credential it was issued. What makes that call fail?</legend>
 <label><input type="radio" name="agt" value="quarantine"> The quarantine, which refuses every call from that agent.</label>
 <label><input type="radio" name="agt" value="revoke" data-correct="true"> Revoking the credential, so the API refuses it.</label>
 <label><input type="radio" name="agt" value="breaker"> The circuit breaker, which opens after the failure.</label>
@@ -383,7 +391,7 @@ all 69 lab checks passed</code></pre>
 <label><input type="radio" name="agt-x3" value="a"> Check 47. The breaker opens after two failures.</label>
 <label><input type="radio" name="agt-x3" value="b" data-correct="true"> Check 52 becomes <code>open</code>. Nothing else changes.</label>
 <label><input type="radio" name="agt-x3" value="c"> Checks 51 and 52. The reset stops working as well.</label>
-<label><input type="radio" name="agt-x3" value="d"> Nothing. All 69 checks pass.</label>
+<label><input type="radio" name="agt-x3" value="d"> Nothing. All 73 checks pass.</label>
 </fieldset>
 <button class="button secondary" type="button" data-check-answer>Check answer</button>
 <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
@@ -412,8 +420,8 @@ all 69 lab checks passed</code></pre>
 <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
 <details class="exercise-answers"><summary>Every option, and why</summary>
 <ul>
-<li data-option="a">Check 56 still prints <code>refused: agent is quarantined</code>. The monitor quarantined the agent in check 55, before <code>kill</code> was called, and the edit leaves the quarantine list alone.</li>
-<li data-option="b">Correct. Exit 1, two failures. Checks 60 and 69 go from <code>401 credential not accepted</code> to <code>200 fares</code>: the summariser in Part E and the reporter in Part F. Checks 55, 56 and 63 all still say the agent is quarantined, and its credential still works. Check <code>agt-09</code> in the <a href="#reference">Reference</a> layer asks for evidence that the credential is refused, not that the switch was pressed.</li>
+<li data-option="a">Check 56 still prints <code>refused: run is quarantined</code>. The monitor quarantined the run in check 55, before <code>kill</code> was called, and the edit leaves the quarantine lists alone.</li>
+<li data-option="b">Correct. Exit 1, two failures. Checks 60 and 69 go from <code>401 credential not accepted</code> to <code>200 fares</code>: the summariser in Part E and the reporter in Part F. Checks 55 and 56 still say the run is quarantined, check 63 still lists the summariser in quarantine, and its credential still works. Check <code>agt-09</code> in the <a href="#reference">Reference</a> layer asks for evidence that the credential is refused, not that the switch was pressed.</li>
 <li data-option="c">Check 61 is the other agent's credential. It printed <code>200 fares</code> before and still does.</li>
 <li data-option="d">Quarantine refuses calls the orchestrator dispatches. Check 60 is a call made directly to the API, which only asks the broker whether the credential is live.</li>
 </ul>
@@ -470,7 +478,7 @@ all 69 lab checks passed</code></pre>
 <li data-check="agt-05" data-severity="High"><strong>Every run has an enforced step budget and spend ceiling</strong> <span>The run halts. The ceiling is charged before the step, so it is never exceeded, and it is not an alert.</span></li>
 <li data-check="agt-06" data-severity="Critical"><strong>A plan is checked before it executes</strong> <span>Steps outside the auto-execution policy hold the plan for human approval, and nothing runs while it is held.</span></li>
 <li data-check="agt-07" data-severity="Medium"><strong>Output is validated between agents, behind a circuit breaker</strong> <span>The checkpoint refuses unknown fields, out-of-range values and more items than the cap. The breaker opens on consecutive failures.</span></li>
-<li data-check="agt-08" data-severity="Critical"><strong>Each agent has a declared profile that it cannot edit</strong> <span>Tools and call limits are checked before each action. A call outside the profile quarantines the agent. Call limits are counted per run, so one run's calls do not count against another, and the kill switch still reaches every run.</span></li>
+<li data-check="agt-08" data-severity="Critical"><strong>Each agent has a declared profile that it cannot edit</strong> <span>Tools and call limits are checked before each action. A call outside the profile quarantines that run at once, and the agent when it happens in further runs. Call limits are counted per run, so one run's calls do not count against another, and the kill switch still reaches every run.</span></li>
 <li data-check="agt-09" data-severity="Medium"><strong>The kill switch revokes the agent's credential where it is accepted</strong> <span>Evidence is a refused call made directly to the resource after the switch, not a record that the switch was used.</span></li>
 <li data-check="agt-10" data-severity="High"><strong>Agents do not share credentials, and a quarantined agent returns only after review</strong> <span>Revoking one agent leaves the others working. Its call log is kept, and reintegration needs human approval.</span></li>
 </ul>
