@@ -936,6 +936,10 @@
       },
       "reason": "A budget ceiling that stops calls to the model only makes sense where a language model does the work."
     },
+    "rate-11": {
+      "condition": "always",
+      "reason": "Any API that limits requests or spend holds counters, and what they are keyed by decides whether one caller can starve another."
+    },
     "hook-01": {
       "condition": {
         "all_of": [

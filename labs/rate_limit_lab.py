@@ -15,6 +15,10 @@ language model and billed per model token, so a few very large requests cost
 many times what many small ones do. The model is a stub in this file. Nothing
 here calls a real model or the network, and the prices are the lab's own.
 
+Part F is what each counter is keyed by. A request-rate counter shared by
+every caller, and a global budget ceiling with nothing beneath it, both let
+one caller use up what every other caller needed.
+
 "Token" means two things in this file. In TokenBucket a token is a unit of
 allowance in a rate limiter. A model token is the unit a language model reads
 and writes text in, and the unit its bill is counted in. Part E says "model
@@ -129,7 +133,8 @@ class ModelEndpoint:
     """
 
     def __init__(self, max_input=None, max_output=None, max_cost=None,
-                 per_minute=None, per_day=None, ceiling=None, halt=True):
+                 per_minute=None, per_day=None, ceiling=None, halt=True,
+                 rate_key="caller", global_ceiling=None):
         self.model = StubModel()
         self.max_input, self.max_output = max_input, max_output
         self.max_cost = max_cost
@@ -137,6 +142,12 @@ class ModelEndpoint:
         self.ceiling, self.halt = ceiling, halt
         self.requests, self.minute, self.day = {}, {}, {}
         self.spend, self.alerts = {}, 0
+        # rate_key "endpoint" counts every caller's requests together.
+        self.rate_key = rate_key
+        # A ceiling on everyone's spend added together, checked after the
+        # caller's own ceiling. Without a caller ceiling beneath it, one
+        # caller can spend all of it.
+        self.global_ceiling = global_ceiling
 
     @staticmethod
     def limiter(table, caller, limit, window):
@@ -146,7 +157,8 @@ class ModelEndpoint:
 
     def call(self, caller, now, tokens_in, max_out):
         """Return "ok" after calling the model, or the reason for refusing."""
-        if not self.limiter(self.requests, caller, LIMIT, WINDOW).allow(now):
+        counted_as = caller if self.rate_key == "caller" else "*"
+        if not self.limiter(self.requests, counted_as, LIMIT, WINDOW).allow(now):
             return "refused: request rate"
         if self.max_input is not None and tokens_in > self.max_input:
             return "refused: input cap"
@@ -160,6 +172,9 @@ class ModelEndpoint:
             self.alerts += 1
             if self.halt:
                 return "refused: budget ceiling"
+        if self.global_ceiling is not None and \
+                sum(self.spend.values()) + estimate > self.global_ceiling:
+            return "refused: global ceiling"
         # The minute is tested before the day. A request the day refuses has
         # then used some of the minute, which errs towards refusing.
         size = tokens_in + max_out          # model tokens, in and out
@@ -367,6 +382,31 @@ def main():
     check("heavy caller under every control above", "0 calls, 0 units",
           bill(guarded, "heavy",
                drive(guarded, "heavy", heavy_times, 100000, 20000)))
+
+    print()
+    print("Part F: what each counter is keyed by.")
+
+    def rate_then_normal(rate_key):
+        endpoint = ModelEndpoint(rate_key=rate_key)
+        drive(endpoint, "heavy", [0] * 100, 500, 100)
+        return endpoint.call("normal", 1, 500, 100)
+
+    check("rate counted per endpoint, heavy sends 100 first",
+          "refused: request rate", rate_then_normal("endpoint"))
+    check("  rate counted per caller, the same", "ok", rate_then_normal("caller"))
+
+    only_global = ModelEndpoint(global_ceiling=100000)
+    check("global ceiling 100000, nothing beneath it: heavy",
+          "25 calls, 100000 units",
+          bill(only_global, "heavy", drive(only_global, "heavy", seconds, 2000, 400)))
+    check("  then normal's first request", "refused: global ceiling",
+          only_global.call("normal", 100, 500, 100))
+    layered = ModelEndpoint(ceiling=30000, global_ceiling=100000)
+    check("a 30000 ceiling per caller beneath it: heavy", "7 calls, 28000 units",
+          bill(layered, "heavy", drive(layered, "heavy", seconds, 2000, 400)))
+    check("  then normal, 20 requests of 500 in, 100 out", "20 calls, 20000 units",
+          bill(layered, "normal",
+               drive(layered, "normal", [100 + t for t in normal_times], 500, 100)))
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()
