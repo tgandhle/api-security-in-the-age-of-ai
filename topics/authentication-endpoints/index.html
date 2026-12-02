@@ -87,7 +87,7 @@
 </div>
 <h3>Password reset</h3>
 <ol class="steps prose">
-<li><strong>Request.</strong> Give the same answer whether or not the address has an account. Send the token to the address already on file, never to one supplied in the request. Limit how many messages one account can be sent.</li>
+<li><strong>Request.</strong> Give the same answer whether or not the address has an account. Send the token to the address already on file, never to one supplied in the request. Limit how many messages one account can be sent, per source as well as in total. Anyone can ask for an account's reset, so a quota per account alone is one the attacker can spend: three requests from one address and the owner's own request sends nothing for an hour, which closes the way out of a lock. A cap per account is still needed against mail flooding, and an attacker with enough addresses can still reach it.</li>
 <li><strong>Token.</strong> Random bytes from a cryptographic generator, long enough that guessing is hopeless. Store only its hash. Tie it to one account, give it a short life, and delete it when it is used.</li>
 <li><strong>Use.</strong> Check the token, the account it belongs to and its expiry. Limit failed attempts by source, not by account: the Forgot Password Cheat Sheet says "Accounts should not be locked out in response to a forgotten password attack, as this can be used to deny access to users with known usernames." Apply the same password rules as registration.</li>
 <li><strong>Afterwards.</strong> End the account's existing sessions, tell the user that the password changed, and make them sign in. Do not sign them in from the reset.</li>
@@ -175,6 +175,7 @@
 <li>One source that fails across many accounts is refused, although no single account has locked.</li>
 <li>A batch of attempts in one request, or attempts through a second login route such as a mobile or legacy endpoint, hit the same counters.</li>
 <li>A lock ends by itself, a correct sign-in after it clears the count, and a locked user can still complete a password reset.</li>
+<li>Reset requests for an account from one other source do not stop the owner's own reset message.</li>
 <li>A correct password without the second factor does not sign in, and the same code is refused the second time.</li>
 <li>A reset token is refused for another account, refused after one use, and refused after its lifetime.</li>
 <li>A thousand guesses at a reset token change nothing and do not lock the account.</li>
@@ -268,11 +269,18 @@ Part F: the legitimate user, and the cost of lockout.
 63. chen, still locked out, resets her password                      200 password changed, sign in to continue
 64.   and signs in at once with the new one                          200
 
-all 64 lab checks passed</code></pre>
+Part G: the reset quota, and who can spend it.
+65. per account only: 3 from the attacker, then chen's own           0
+66.   per account and source, the same requests                      1
+67.   per account and source, 12 from 4 attacker addresses           0
+68.   chen uses her own message after the attacker's request         200 password changed, sign in to continue
+
+all 68 lab checks passed</code></pre>
 <div class="prose">
 <p>Four results are worth a second look. Checks 20 and 21 are the spray: the per-source limit refuses it after ten failures, and not one account locked while it ran, which is what a counter per account alone would have reported. Checks 26 to 29 are the stuffing run. From one address the source limit cuts it off, but only after the first pair, which was correct, had already opened ana's account. From twenty addresses nothing is refused at all, and of the two accounts whose password was reused, the one that survives is the one with a second factor. Check 30 is the signal that run leaves behind: a message to ben that his password was right and the code was not, which tells him to change it.</p>
 <p>Checks 44 to 51 are the address change. The current password is not enough on its own: the change waits until ben uses the link sent to his new address (check 46). When mal, signed in with his own password, asks for chen's address, the answer is the same as ben's, no link goes to chen's address, and chen's account still opens with her own password (checks 48 to 50). Without the pending step, the same request replaces chen's account with mal's.</p>
 <p>Check 34 sends a thousand guesses at a reset token. Ten are tested and 990 are refused. None of them is counted against chen's account, because the reset endpoint counts failures by source only, and in check 38 her real token still works. Check 61 measures what the lock is worth: an attacker who sends one guess a second for an hour gets 11 of 3,600 tested.</p>
+<p>Checks 65 to 68 are the reset quota, which the attacker can spend too. Counted per account alone, three requests from the attacker's address leave chen's own request sending nothing, check 65. Counted per account and source, check 66 sends chen her message, and check 68 shows she can use it. Check 67 is the limit of the fix: twelve requests from four addresses reach the cap of ten for the account, and chen's request sends nothing again. The cap is there to stop the account being flooded with mail, and it is a cost the design accepts.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Change <code>ACCOUNT_FAILURES</code> from 5 to 8 and run it again. Check 17 becomes <code>1 x 200, 10 x 401</code>: dee's password is the eighth guess in the list, and the account now allows eight. Five checks differ in all (17, 18, 19, 25 and 61) and the lab exits 1. A threshold only protects passwords that are not among the first few guesses, which is what the blocklist is for.</li>
@@ -426,6 +434,7 @@ ok = self._verify(user, password)</code></pre>
 <li><span class="label base">Baseline</span>Lock for a short period that grows with each further failure up to a fixed cap. Do not count attempts refused during a lock. Clear the count on a successful sign-in or reset.</li>
 <li><span class="label base">Baseline</span>For an unknown account, verify against a dummy record and count the failure, so the status, the body, the work and the eventual 429 are the same as for a real account.</li>
 <li><span class="label base">Baseline</span>Generate reset tokens with 32 bytes from a cryptographic generator, store only a hash, tie each to one account, expire it after 15 minutes, delete it on use, and let a new request replace the old token.</li>
+<li><span class="label base">Baseline</span>Limit reset messages per account and source, with a higher cap per account. The lab uses 3 an hour per source and 10 an hour per account.</li>
 <li><span class="label base">Baseline</span>After a reset, end the account's sessions, notify the user and require a normal sign-in.</li>
 <li><span class="label base">Baseline</span>Require the current password or a second factor to change the sign-in address, the password or the second factor, and notify the previous address.</li>
 <li><span class="label std">Standard</span>The OWASP Authentication Cheat Sheet recommends holding a proposed new email address as pending and sending a confirmation-required message to it, both for users who have a second factor and for users who do not. For a user with no second factor it also recommends a confirmation-required message to the current address. <a href="#source-authn">Authentication Cheat Sheet</a>, Changing A User's Registered Email Address.</li>

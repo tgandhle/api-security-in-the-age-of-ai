@@ -29,6 +29,9 @@ printed, so the output is the same on every run.
           password storage.
   Part F  the legitimate user still gets in, and what an attacker can do with
           the lockout is bounded.
+  Part G  the reset quota, which the attacker can also spend. Counted per
+          account alone, three requests from anyone stop the owner's reset
+          for an hour; counted per source as well, one source cannot.
 
 Deliberate simplifications, so nothing here is mistaken for production code:
 
@@ -67,7 +70,8 @@ LOCK_CAP = 900               # seconds; no single lock is longer than this
 SOURCE_FAILURES = 10         # failures one source may cause inside SOURCE_WINDOW
 SOURCE_WINDOW = 600          # seconds
 RESET_TTL = 900              # seconds a reset token stays valid
-RESET_MAILS_PER_HOUR = 3     # reset messages one account can be sent per hour
+RESET_MAILS_PER_HOUR = 3     # reset messages one source can have sent to one account per hour
+RESET_MAILS_CAP = 10         # reset messages one account can be sent per hour, all sources
 TOTP_STEP = 30               # seconds; the default RFC 6238 recommends
 
 # Common passwords. The first eight appear as examples in OWASP API2:2023,
@@ -233,6 +237,8 @@ class FixedAuth:
         self.notices = collections.defaultdict(list)   # email -> messages to the owner
         self.reset_tokens = {}   # SHA-256 of token -> {"email", "expires"}
         self.reset_sent = collections.defaultdict(list)  # email -> times a message went out
+        self.reset_from = collections.defaultdict(list)  # (email, source) -> times
+        self.reset_quota = "account and source"           # or "account"
         self.address_changes = {}  # SHA-256 of token -> {"email", "new_email", "expires"}
         self.by_account = {}     # submitted username -> {"fails", "until"}
         self.by_source = {}      # source -> times of recent failures
@@ -320,13 +326,22 @@ class FixedAuth:
     def request_reset(self, email, source):
         now = self.clock.now
         sent = [t for t in self.reset_sent[email] if now - t < 3600]
-        if email in self.users and len(sent) < RESET_MAILS_PER_HOUR:
+        # A quota per account alone is one the attacker can spend: three
+        # requests from anyone, and the owner's own request sends nothing.
+        # Count per source as well, with a higher cap for the account.
+        if self.reset_quota == "account":
+            allowed = len(sent) < RESET_MAILS_PER_HOUR
+        else:
+            from_here = [t for t in self.reset_from[(email, source)] if now - t < 3600]
+            allowed = len(from_here) < RESET_MAILS_PER_HOUR and len(sent) < RESET_MAILS_CAP
+        if email in self.users and allowed:
             token = secrets.token_urlsafe(32)
             for key in [k for k, v in self.reset_tokens.items() if v["email"] == email]:
                 del self.reset_tokens[key]     # a new token replaces the old one
             digest = hashlib.sha256(token.encode()).hexdigest()
             self.reset_tokens[digest] = {"email": email, "expires": now + RESET_TTL}
             self.reset_sent[email] = sent + [now]
+            self.reset_from[(email, source)].append(now)
             self.outbox[email].append(token)
         return self.RESET_SENT                 # the same answer either way
 
@@ -672,6 +687,31 @@ def main():
            "200 password changed, sign in to continue",
            show(f.reset(chen, f.outbox[chen][-1], new_pw, owner)))
     record("  and signs in at once with the new one", 200, f.login(chen, new_pw, owner).status)
+
+    # ------------------------------------------------------------------ G
+    section("Part G: the reset quota, and who can spend it.")
+
+    def owner_after(quota, sources):
+        f = fixed()
+        f.reset_quota = quota
+        for s in sources:
+            f.request_reset(chen, s)
+        before = len(f.outbox[chen])
+        f.request_reset(chen, owner)
+        return len(f.outbox[chen]) - before
+
+    record("per account only: 3 from the attacker, then chen's own",
+           0, owner_after("account", [attacker] * 3))
+    record("  per account and source, the same requests", 1,
+           owner_after("account and source", [attacker] * 3))
+    record("  per account and source, 12 from 4 attacker addresses",
+           0, owner_after("account and source", many[:4] * 3))
+    f = fixed()
+    f.request_reset(chen, attacker)
+    f.request_reset(chen, owner)
+    record("  chen uses her own message after the attacker's request",
+           "200 password changed, sign in to continue",
+           show(f.reset(chen, f.outbox[chen][-1], secrets.token_urlsafe(12), owner)))
 
     width = max(len(label) for label, _, _ in RESULTS if label is not None)
     for label, expected, actual in RESULTS:
