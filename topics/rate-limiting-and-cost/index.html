@@ -125,7 +125,7 @@
 <li><strong>Pick the algorithm from the worst moment you will accept.</strong> Fixed window if double the limit in two seconds is fine. Token bucket if you want to permit a burst and name its size. Sliding window if you want neither.</li>
 <li><strong>Count cost, not requests,</strong> wherever requests differ by more than a small factor. Assign each operation a weight and limit the total weight.</li>
 <li><strong>Add a quota beside the rate.</strong> The rate protects the system from a moment. The quota protects the business from a day, and the number comes from whoever knows what the flow is worth.</li>
-<li><strong>Decide what the limit is per,</strong> and price the alternative. Per caller, per account, per endpoint, per tenant. If a second identity is free, the per-caller limit is decoration.</li>
+<li><strong>Decide what the limit is per,</strong> and price the alternative. Per caller, per account, per endpoint, per tenant. If a second identity is free, the per-caller limit is decoration. Whatever it is per, key the counter by that. A counter every caller shares lets one caller use up everyone's allowance, and so does a global ceiling with no per-caller limit beneath it.</li>
 <li><strong>Put the counter in a store every instance shares,</strong> and test it against a second instance. Four local counters enforce four times your limit.</li>
 <li><strong>Limit the resources underneath</strong> as well: memory, CPU, processes, file descriptors, execution timeouts. OWASP names these first for a reason, because they bound what a request can cost even when your accounting is wrong.</li>
 <li><strong>Set spending limits</strong> on every paid integration, or billing alerts where limits are not available.</li>
@@ -142,7 +142,7 @@
 <tr><td>Algorithm</td><td>Token bucket, with capacity and rate stated separately</td><td>Sliding window where no burst is acceptable. Fixed window only where double the limit in two seconds genuinely does not matter.</td></tr>
 <tr><td>What is counted</td><td>A cost weight per operation, not a request</td><td>Plain request counts are fine where every operation costs about the same. Measure before believing that.</td></tr>
 <tr><td>Rate and quota</td><td>Both: a per-minute rate and a per-day quota</td><td>One of them alone leaves either the moment or the total unbounded.</td></tr>
-<tr><td>Scope</td><td>Per authenticated caller, plus a global ceiling</td><td>Per IP where callers are anonymous, knowing it is weak. Per tenant where one tenant's traffic can starve another's.</td></tr>
+<tr><td>Scope</td><td>Per authenticated caller, plus a global ceiling with a per-caller limit beneath it, so no one caller can reach it alone</td><td>Per IP where callers are anonymous, knowing it is weak. Per tenant where one tenant's traffic can starve another's.</td></tr>
 <tr><td>Sensitive operations</td><td>A stricter, separate limit</td><td>OWASP names one-time-password validation and password recovery specifically. Add anything that costs money or sends a message.</td></tr>
 <tr><td>Where the counter lives</td><td>A store every instance shares</td><td>Never per instance. Test the limit against a second instance, not a second request.</td></tr>
 <tr><td>Resource limits</td><td>Memory, CPU, processes, descriptors and timeouts, set at the platform</td><td>These bound the damage when the accounting above is wrong, which it will be at least once.</td></tr>
@@ -184,6 +184,7 @@
 <li>A caller is refused at the limit on model tokens per minute and at the quota per day, and is served again once each has aged out.</li>
 <li>The call that would take a caller's spend over the ceiling is refused, and the spend never passes the ceiling.</li>
 <li>The same test fails when the ceiling is switched to raise an alert and nothing else.</li>
+<li>Two callers in turn, where the first uses its whole allowance and the second is still served, for the request rate and for any global ceiling.</li>
 </ul>
 </div>
 
@@ -255,6 +256,14 @@ Part E: an endpoint backed by a model, billed per model token.
 44. normal caller under every control above            20 calls, 20000 units
 45. heavy caller under every control above             0 calls, 0 units
 
+Part F: what each counter is keyed by.
+46. rate counted per endpoint, heavy sends 100 first   refused: request rate
+47.   rate counted per caller, the same                ok
+48. global ceiling 100000, nothing beneath it: heavy   25 calls, 100000 units
+49.   then normal's first request                      refused: global ceiling
+50. a 30000 ceiling per caller beneath it: heavy       7 calls, 28000 units
+51.   then normal, 20 requests of 500 in, 100 out      20 calls, 20000 units
+
 all lab checks passed</code></pre>
 <div class="prose">
 <p>Checks 1 to 4 are the boundary. Both batches are inside their minute, the limiter is correct on its own terms, and the observed rate over the span is sixty times the published one. Check 4 is the number to put in front of anyone who says a fixed window is fine.</p>
@@ -263,8 +272,10 @@ all lab checks passed</code></pre>
 <p>Checks 21 and 22 are the same caller and the same traffic against four local counters and one shared one. Four hundred against a hundred, and every instance was right about what it saw.</p>
 <p>Part E is the cost argument again, with model tokens. In checks 23 to 26 the limit of 100 requests a minute refuses nothing, and the heavy caller's 5 requests cost 50 times the normal caller's 20. Checks 27 to 29 refuse the oversized request at the input cap and at the output cap, and the stub model records no call. Every later refusal in Part E is compared with the stub model's own count of calls in the same way, so a refusal that came after a model call would not print as a plain refusal. Checks 30 and 31 are two requests inside both caps: the one with fewer model tokens has the higher estimate, because output is priced higher, and it is the one refused. A count of model tokens and a cost are different numbers.</p>
 <p>Checks 33 to 38 are the rate and the quota from Parts B and D with the model token as the unit: 20,000 a minute and 100,000 a day, for each caller. Checks 39 to 43 are the budget ceiling. When it halts, the eighth request is refused and the spend stops at 28,000, under the ceiling of 30,000. As an alert only, all 100 requests run, the spend reaches 400,000 and 93 alerts are raised. Checks 44 and 45 turn every control on at once: the normal caller's bill is the same 20,000 units as in check 23, and the heavy caller's is zero.</p>
+<p>Checks 46 to 51 are what each counter is keyed by. With the request rate counted per endpoint, the heavy caller sends 100 requests at t=0 and check 46 shows the normal caller refused at t=1 although it has sent nothing. Counted per caller, check 47 serves it. A global ceiling of 100,000 units with nothing beneath it lets the heavy caller spend all of it in 25 calls, and check 49 refuses the normal caller's first request. With a ceiling of 30,000 for each caller beneath the global one, check 50 stops the heavy caller at 28,000 and check 51 serves all 20 of the normal caller's requests.</p>
 <p><strong>Try next:</strong></p>
 <ul>
+<li>In <code>ModelEndpoint.call</code>, make the caller's ceiling compare everyone's spend: change <code>spent + estimate &gt; self.ceiling</code> to <code>sum(self.spend.values()) + estimate &gt; self.ceiling</code>. Exit 1, one failure: check 51 prints <code>2 calls, 2000 units</code>. Before Part F existed, the same edit passed every check, because each ceiling test in Part E has one caller.</li>
 <li>Run the boundary burst through all three limiters and compare. The token bucket allows 101, not 100. Work out where the extra one comes from before reading on: it is the 1.67 tokens that refilled between t=59 and t=60.</li>
 <li>Change <code>TokenBucket</code>'s capacity to 10 while leaving the rate alone. Check 10 prints <code>10 allowed</code> and the run exits 1, because the lab expects 100 there. Check 13 still prints <code>600 allowed</code>: the sustained rate is unchanged and the burst is a tenth. That is the knob a fixed or sliding window does not give you.</li>
 <li>In <code>main()</code>, above the line that starts <code>failures =</code>, add <code>print(send(SlidingWindow(limit=100), [0] * 50, cost=2))</code> and then <code>print(send(SlidingWindow(limit=100), [0] * 100, cost=1))</code>. Each line gives a new <code>SlidingWindow</code> a limit of 100. The first sends 50 requests of cost 2 and prints 50. The second sends 100 of cost 1 and prints 100. Both are 100 units and only one of them is 100 requests.</li>
@@ -307,7 +318,7 @@ all lab checks passed</code></pre>
 <label><input type="radio" name="rate-x1" value="a"> Check 10, the full bucket at t=0, allows more than 100.</label>
 <label><input type="radio" name="rate-x1" value="b"> Check 11, one more at t=0, becomes <code>allowed</code>.</label>
 <label><input type="radio" name="rate-x1" value="c"> Check 13, one per second for 600 seconds, changes.</label>
-<label><input type="radio" name="rate-x1" value="d" data-correct="true"> Nothing. All 45 checks pass.</label>
+<label><input type="radio" name="rate-x1" value="d" data-correct="true"> Nothing. All 51 checks pass.</label>
 </fieldset>
 <button class="button secondary" type="button" data-check-answer>Check answer</button>
 <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
@@ -316,7 +327,7 @@ all lab checks passed</code></pre>
 <li data-option="a">Check 10 still prints <code>100 allowed</code>. It sends exactly 100 requests, and all of them arrive at t=0, where no time has passed and the refill adds nothing.</li>
 <li data-option="b">Check 11 still prints <code>refused</code>. The bucket is empty and it is still t=0, so the refill is zero with or without the cap.</li>
 <li data-option="c">Check 13 still prints <code>600 allowed</code>. That caller is never refused under either version, so a larger balance has nothing to change.</li>
-<li data-option="d">Correct. Exit 0, 59 of 59 lines identical. No bucket in the lab sits idle before a burst, so the cap never shows. Measured on a request the lab does not make, a new bucket left idle until t=600 that then receives 2000 requests in that one second: as published it prints <code>100 allowed</code>, and without the cap it prints <code>1100 allowed</code>. The burst is no longer the capacity. It is however long the caller stayed quiet. Check <code>rate-02</code> in the <a href="#reference">Reference</a> layer says a token bucket permits its capacity, and this one line is what makes that sentence true.</li>
+<li data-option="d">Correct. Exit 0, 67 of 67 lines identical. No bucket in the lab sits idle before a burst, so the cap never shows. Measured on a request the lab does not make, a new bucket left idle until t=600 that then receives 2000 requests in that one second: as published it prints <code>100 allowed</code>, and without the cap it prints <code>1100 allowed</code>. The burst is no longer the capacity. It is however long the caller stayed quiet. Check <code>rate-02</code> in the <a href="#reference">Reference</a> layer says a token bucket permits its capacity, and this one line is what makes that sentence true.</li>
 </ul>
 </details>
 </article>
@@ -406,7 +417,7 @@ all lab checks passed</code></pre>
 <details class="exercise-answers"><summary>Every option, and why</summary>
 <ul>
 <li data-option="a">The spend is recorded in full, but the test before the call now adds an estimate of 2000 to it, not 4000. After 7 calls the spend is 28000, and 28000 plus 2000 is not over 30000, so the eighth call runs.</li>
-<li data-option="b">Correct. Exit 1, six failures. Check 39 goes from <code>7 calls, 28000 units</code> to <code>8 calls, 32000 units</code>, check 40 from <code>refused: budget ceiling</code> to <code>ok</code>, check 41 from <code>no</code> to <code>yes</code>, and check 43 from 93 alerts to 92. The limit for one request fails the same way: check 30 prints <code>estimate 8000, ok</code> and check 32 goes from 1 model call to 2. The 8000 there is worked out by the check from the price table. The endpoint's own estimate was 3000. Output is the dearer half of this price table, so an estimate that leaves it out is wrong by most of the bill. Check <code>rate-10</code> in the <a href="#reference">Reference</a> layer asks for a ceiling the spend never passes, and that needs an estimate that assumes the whole output.</li>
+<li data-option="b">Correct. Exit 1, seven failures. Check 39 goes from <code>7 calls, 28000 units</code> to <code>8 calls, 32000 units</code>, check 40 from <code>refused: budget ceiling</code> to <code>ok</code>, check 41 from <code>no</code> to <code>yes</code>, and check 43 from 93 alerts to 92. Check 50, the same ceiling for each caller in Part F, goes to <code>8 calls, 32000 units</code> as well. The limit for one request fails the same way: check 30 prints <code>estimate 8000, ok</code> and check 32 goes from 1 model call to 2. The 8000 there is worked out by the check from the price table. The endpoint's own estimate was 3000. Output is the dearer half of this price table, so an estimate that leaves it out is wrong by most of the bill. Check <code>rate-10</code> in the <a href="#reference">Reference</a> layer asks for a ceiling the spend never passes, and that needs an estimate that assumes the whole output.</li>
 <li data-option="c">The ceiling still halts the caller. It halts it one call late: the ninth request is refused, and 92 of the 100 are.</li>
 <li data-option="d">Fifteen calls at 2000 units is what you would get if the spend were recorded at the estimate. It is recorded from what the model wrote, 4000 units a call.</li>
 </ul>
@@ -437,6 +448,7 @@ all lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>For an endpoint backed by a model, the budget ceiling for each caller or key is enforced: the call that would take the spend over it is refused, so the spend never passes it. An alert is an addition and never the control. OWASP API4:2023 accepts a billing alert where a spending limit cannot be set. For model spend this project does not, for the reason in section 2 and lab checks 39 to 43. <a href="../agent-containment/index.html">Module 31</a> sets the same default for an agent run.</li>
 <li><span class="label base">Baseline</span>Hold counters in a store every instance shares, and test against a second instance rather than a second request.</li>
 <li><span class="label base">Baseline</span>State what the limit is per, and know the cost of obtaining another one of those.</li>
+<li><span class="label base">Baseline</span>Key every counter by what the limit is per, and put a per-caller limit beneath any global ceiling.</li>
 <li><span class="label opt">Option</span>Return <code>Retry-After</code>, defined in RFC 9110 section 10.2.3, on refusals where you want clients to back off predictably rather than retry immediately.</li>
 <li><span class="label opt">Option</span>Drop rather than answer when the volume makes answering the expensive part. RFC 6585 permits this explicitly.</li>
 </ul>
@@ -455,6 +467,7 @@ all lab checks passed</code></pre>
 <li data-check="rate-08" data-severity="Medium"><strong>429 responses are uncacheable and cheap</strong> <span>RFC 6585 requires they not be stored by a cache, and permits dropping instead when answering is itself the cost.</span></li>
 <li data-check="rate-09" data-severity="High"><strong>A model endpoint caps request size and limits model tokens, before the model is called</strong> <span>An input cap, a cap on the output a caller may ask for, an estimated cost for each request, and model tokens per minute and per day for each caller. A request-rate limit alone refuses none of this.</span></li>
 <li data-check="rate-10" data-severity="High"><strong>A model endpoint has a budget ceiling for each caller or key that halts</strong> <span>The call that would take the spend over the ceiling is refused before the model is called, so the spend never passes it. An alert is an addition, not the control.</span></li>
+<li data-check="rate-11" data-severity="High"><strong>Rate counters are keyed per caller or tenant, and one caller cannot exhaust a global ceiling</strong> <span>A counter every caller shares, or a global ceiling with no per-caller limit beneath it, lets one caller refuse service to all the others. Test it with two callers in turn.</span></li>
 </ul>
 
 <h2>Sources</h2>
