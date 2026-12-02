@@ -29,9 +29,10 @@ printed, so the output is the same on every run.
           password storage.
   Part F  the legitimate user still gets in, and what an attacker can do with
           the lockout is bounded.
-  Part G  the reset quota, which the attacker can also spend. Counted per
-          account alone, three requests from anyone stop the owner's reset
-          for an hour; counted per source as well, one source cannot.
+  Part G  the reset quota, which the attacker can also spend. With a quota
+          window longer than the token's life, filling the quota leaves the
+          owner with no working link. With the window equal to the token's
+          life, the last message the owner was sent is always still valid.
 
 Deliberate simplifications, so nothing here is mistaken for production code:
 
@@ -70,8 +71,8 @@ LOCK_CAP = 900               # seconds; no single lock is longer than this
 SOURCE_FAILURES = 10         # failures one source may cause inside SOURCE_WINDOW
 SOURCE_WINDOW = 600          # seconds
 RESET_TTL = 900              # seconds a reset token stays valid
-RESET_MAILS_PER_HOUR = 3     # reset messages one source can have sent to one account per hour
-RESET_MAILS_CAP = 10         # reset messages one account can be sent per hour, all sources
+RESET_WINDOW = RESET_TTL     # the reset quota is counted over the token's own life
+RESET_MAILS_CAP = 3          # reset messages one account can be sent per window
 TOTP_STEP = 30               # seconds; the default RFC 6238 recommends
 
 # Common passwords. The first eight appear as examples in OWASP API2:2023,
@@ -237,8 +238,7 @@ class FixedAuth:
         self.notices = collections.defaultdict(list)   # email -> messages to the owner
         self.reset_tokens = {}   # SHA-256 of token -> {"email", "expires"}
         self.reset_sent = collections.defaultdict(list)  # email -> times a message went out
-        self.reset_from = collections.defaultdict(list)  # (email, source) -> times
-        self.reset_quota = "account and source"           # or "account"
+        self.reset_quota = "window"     # or "hour": 3 an hour per account, the old quota
         self.address_changes = {}  # SHA-256 of token -> {"email", "new_email", "expires"}
         self.by_account = {}     # submitted username -> {"fails", "until"}
         self.by_source = {}      # source -> times of recent failures
@@ -325,15 +325,15 @@ class FixedAuth:
 
     def request_reset(self, email, source):
         now = self.clock.now
-        sent = [t for t in self.reset_sent[email] if now - t < 3600]
-        # A quota per account alone is one the attacker can spend: three
-        # requests from anyone, and the owner's own request sends nothing.
-        # Count per source as well, with a higher cap for the account.
-        if self.reset_quota == "account":
-            allowed = len(sent) < RESET_MAILS_PER_HOUR
-        else:
-            from_here = [t for t in self.reset_from[(email, source)] if now - t < 3600]
-            allowed = len(from_here) < RESET_MAILS_PER_HOUR and len(sent) < RESET_MAILS_CAP
+        # Anyone can ask for an account's reset, so anyone can fill its quota.
+        # Counted over the token's own life, a full quota means a message went
+        # out less than RESET_TTL ago, and the link in it still works: the
+        # owner always has a way in, and the inbox gets at most the cap per
+        # window. Counted over a longer window ("hour"), the quota can stay
+        # full after the last link has expired.
+        window = 3600 if self.reset_quota == "hour" else RESET_WINDOW
+        sent = [t for t in self.reset_sent[email] if now - t < window]
+        allowed = len(sent) < RESET_MAILS_CAP
         if email in self.users and allowed:
             token = secrets.token_urlsafe(32)
             for key in [k for k, v in self.reset_tokens.items() if v["email"] == email]:
@@ -341,7 +341,6 @@ class FixedAuth:
             digest = hashlib.sha256(token.encode()).hexdigest()
             self.reset_tokens[digest] = {"email": email, "expires": now + RESET_TTL}
             self.reset_sent[email] = sent + [now]
-            self.reset_from[(email, source)].append(now)
             self.outbox[email].append(token)
         return self.RESET_SENT                 # the same answer either way
 
@@ -691,27 +690,46 @@ def main():
     # ------------------------------------------------------------------ G
     section("Part G: the reset quota, and who can spend it.")
 
-    def owner_after(quota, sources):
+    def run_until(quota, schedule, stop):
+        """schedule maps a second to the sources asking for chen's reset
+        then. Returns the service at `stop` and what chen's own request,
+        made at `stop`, sent."""
         f = fixed()
         f.reset_quota = quota
-        for s in sources:
-            f.request_reset(chen, s)
+        for t in range(stop):
+            for s in schedule.get(t, ()):
+                f.request_reset(chen, s)
+            f.clock.advance(1)
         before = len(f.outbox[chen])
         f.request_reset(chen, owner)
-        return len(f.outbox[chen]) - before
+        return f, len(f.outbox[chen]) - before
 
-    record("per account only: 3 from the attacker, then chen's own",
-           0, owner_after("account", [attacker] * 3))
-    record("  per account and source, the same requests", 1,
-           owner_after("account and source", [attacker] * 3))
-    record("  per account and source, 12 from 4 attacker addresses",
-           0, owner_after("account and source", many[:4] * 3))
-    f = fixed()
-    f.request_reset(chen, attacker)
-    f.request_reset(chen, owner)
-    record("  chen uses her own message after the attacker's request",
+    burst = {0: [attacker] * 3}
+    f, sent = run_until("hour", burst, 1000)
+    record("3 an hour per account, 3 asks at t=0: chen's at t=1000 sends", 0, sent)
+    record("  the newest link in chen's inbox at t=1000",
+           "401 invalid or expired reset link",
+           show(f.reset(chen, f.outbox[chen][-1], secrets.token_urlsafe(12), owner)))
+    f, sent = run_until("window", burst, 1000)
+    record("window = token life, the same asks: chen's request sends", 1, sent)
+    flood = {t: many[:4] for t in range(0, 3600, 60)}
+    f, sent = run_until("window", flood, 1200)
+    record("4 addresses asking every minute: chen's request at t=1200 sends", 0, sent)
+    record("  the newest link in chen's inbox then",
            "200 password changed, sign in to continue",
            show(f.reset(chen, f.outbox[chen][-1], secrets.token_urlsafe(12), owner)))
+    f, sent = run_until("window", flood, 3600)
+    record("  messages in chen's inbox from an hour of that", 12, len(f.outbox[chen]) - sent)
+    f = fixed()
+    gaps = 0
+    for t in range(3600):
+        for s in flood.get(t, ()):
+            f.request_reset(chen, s)
+        if not any(v["email"] == chen and v["expires"] > f.clock.now
+                   for v in f.reset_tokens.values()):
+            gaps += 1
+        f.clock.advance(1)
+    record("  seconds of that hour with no working link in chen's inbox", 0, gaps)
 
     width = max(len(label) for label, _, _ in RESULTS if label is not None)
     for label, expected, actual in RESULTS:
