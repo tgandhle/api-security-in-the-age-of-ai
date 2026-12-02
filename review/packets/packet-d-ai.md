@@ -533,7 +533,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | agt-05 | High | `agent` | **Every run has an enforced step budget and spend ceiling** The run halts. The ceiling is charged before the step, so it is never exceeded, and it is not an alert. |
 | agt-06 | Critical | `agent` | **A plan is checked before it executes** Steps outside the auto-execution policy hold the plan for human approval, and nothing runs while it is held. |
 | agt-07 | Medium | `agent` | **Output is validated between agents, behind a circuit breaker** The checkpoint refuses unknown fields, out-of-range values and more items than the cap. The breaker opens on consecutive failures. |
-| agt-08 | Critical | `agent` | **Each agent has a declared profile that it cannot edit** Tools and call limits are checked before each action. A call outside the profile quarantines the agent. |
+| agt-08 | Critical | `agent` | **Each agent has a declared profile that it cannot edit** Tools and call limits are checked before each action. A call outside the profile quarantines the agent. Call limits are counted per run, so one run's calls do not count against another, and the kill switch still reaches every run. |
 | agt-09 | Medium | `agent` | **The kill switch revokes the agent's credential where it is accepted** Evidence is a refused call made directly to the resource after the switch, not a record that the switch was used. |
 | agt-10 | High | `agent` | **Agents do not share credentials, and a quarantined agent returns only after review** Revoking one agent leaves the others working. Its call log is kept, and reintegration needs human approval. |
 
