@@ -398,7 +398,7 @@ Confirm the cited source says this, at the strength stated: must, should or may.
 
 - **07-S1** When a certificate-bound access token is represented as a JWT, the certificate hash should be represented using the x5t#S256 confirmation method, a base64url-encoded SHA-256 hash of the DER encoding of the X.509 certificate. The value must omit padding and must not include line breaks or whitespace. RFC 8705 section 3.1.
 - **07-S2** A protected resource must obtain the client certificate from its TLS implementation layer and must verify it matches the certificate associated with the access token, rejecting a mismatch with HTTP 401 and invalid_token. RFC 8705 section 3.
-- **07-S3** A DPoP proof JWT must carry typ of dpop+jwt and the claims jti, htm, htu and iat. RFC 9449 section 4.2.
+- **07-S3** A DPoP proof JWT must carry typ of dpop+jwt and the claims jti, htm, htu and iat. The jti must have a negligible chance of repeating, for example at least 96 bits of pseudorandom data or a version 4 UUID. RFC 9449 section 4.2.
 - **07-S4** When a DPoP proof accompanies an access token it must carry ath, the base64url SHA-256 hash of the ASCII encoding of that token. RFC 9449 section 4.2.
 - **07-S5** The jkt confirmation value must be the base64url encoding of the JWK SHA-256 thumbprint of the DPoP public key. RFC 9449 section 6.1, using the thumbprint of RFC 7638.
 - **07-S6** A resource server must check that a DPoP proof was received, check it according to RFC 9449 section 4.3, and check that its public key matches the key the access token is bound to. RFC 9449 section 7.1.
@@ -409,7 +409,7 @@ Confirm the cited source says this, at the strength stated: must, should or may.
 
 Confirm each is technically sound. These are the project's position, not a source's.
 
-- **07-B1** Record every accepted proof jti for at least the proof time window, in a store shared across every instance serving the endpoint, and record it only after all other checks pass.
+- **07-B1** Record every accepted proof jti for at least the proof time window, in a store shared across every instance serving the endpoint, keyed by the proof key's thumbprint and jti, and record it only after all other checks pass.
 - **07-B2** Accept proofs within 60 seconds of server time in either direction, and document that number as the replay window for anything you fail to record.
 - **07-B3** Terminate mutual TLS where the binding check happens. If a certificate must be forwarded in a header, treat that header as a credential and prove no other path can set it.
 - **07-B4** A bound token presented without its proof or certificate fails. Never fall back to bearer behaviour when the binding material is absent.
@@ -444,7 +444,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 |---|---|---|---|
 | bind-01 | High | `sender_constrained_tokens` | **A bound token without its proof or certificate is rejected, never downgraded** No fall back to bearer behaviour when the binding material is missing, including when a proxy strips the client certificate. |
 | bind-02 | High | `sender_constrained_tokens` | **The proof key thumbprint is compared with the token's cnf claim** A valid proof from any other key is rejected. For certificate binding, the certificate comes from the TLS layer, not a header, unless that header is proven unsettable. |
-| bind-03 | High | `sender_constrained_tokens` | **Proof replay is prevented by recording jti across all instances** Recorded only after every other check passes. A shared store, not per-instance memory. Test replay against a second instance. |
+| bind-03 | High | `sender_constrained_tokens` | **Proof replay is prevented by recording jti across all instances** Recorded only after every other check passes. A shared store, not per-instance memory, keyed by the proof key's thumbprint and jti. Test replay against a second instance. |
 | bind-04 | High | `sender_constrained_tokens` | **Proofs are bound to the request and the token** htm, htu and ath are all checked. Test a proof from a different endpoint and a proof paired with a different token. |
 | bind-05 | High | `sender_constrained_tokens` | **The proof time window is short and documented** Stated in seconds, enforced in both directions, and understood as the replay window for anything not recorded. |
 | bind-06 | High | `sender_constrained_tokens` | **Client private keys are stored at least as well as the tokens they replace** Non-exportable or hardware-backed where the platform allows. Binding converts token theft into key theft. |
