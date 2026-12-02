@@ -85,7 +85,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 
 - **02-B1** Sign method, host, path, query, timestamp, nonce, content type, and the SHA-256 of the raw body, in a documented fixed order.
 - **02-B2** Verify in this order: key lookup, time window, body hash, signature, nonce record. Record the nonce only after the signature verifies.
-- **02-B3** Accept timestamps within 5 minutes of server time. Keep nonces for at least the same period. Keep clocks synchronized.
+- **02-B3** Accept timestamps within 5 minutes of server time. Keep nonces for at least the same period, keyed by keyId and nonce. Keep clocks synchronized.
 - **02-B4** Store keys in a secrets manager on both sides, versioned. Rotate with a short overlap in which both versions verify, then retire the old one.
 - **02-B5** Ensure proxies and gateways pass signed components through unchanged, or verify at the edge.
 
@@ -116,7 +116,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 |---|---|---|---|
 | hmac-01 | High | `request_signing` | **Signed M2M requests cover method, host, path, query, timestamp, nonce, content type, and the raw body hash** The canonical format is documented, and both parties test against shared examples. |
 | hmac-02 | High | `request_signing` | **The receiver hashes the raw body bytes it received** It never re-serializes parsed JSON, and never trusts a caller-supplied hash. |
-| hmac-03 | High | `request_signing` | **Timestamps are bounded and nonces are rejected on reuse** The nonce is recorded only after the signature verifies. The cache TTL is at least the time window. |
+| hmac-03 | High | `request_signing` | **Timestamps are bounded and nonces are rejected on reuse** The nonce is recorded only after the signature verifies. The cache TTL is at least the time window. The cache is keyed by key id and nonce, so one partner's nonce never refuses another's request. |
 | hmac-04 | High | `request_signing` | **Signatures are compared in constant time** Use a library function built for this, not string equality. |
 | hmac-05 | High | `request_signing` | **Keys are per partner, at least 32 bytes, and rotated with an overlap** Both sides store keys in a secrets manager. Retired keys are rejected after the overlap ends. |
 | hmac-06 | Medium | `request_signing` | **Intermediaries do not alter signed components** Gateway and proxy behavior is tested with signed requests end to end. |

@@ -46,7 +46,7 @@
             "02-S3": "Compare signatures with a constant-time function. The Python 3.14 documentation for the hmac module recommends hmac.compare_digest instead of == when verifying a digest, \"to reduce the vulnerability to timing attacks\". RFC 2104, FIPS 198-1 and RFC 9421 say nothing about comparison timing.",
             "02-B1": "Sign method, host, path, query, timestamp, nonce, content type, and the SHA-256 of the raw body, in a documented fixed order.",
             "02-B2": "Verify in this order: key lookup, time window, body hash, signature, nonce record. Record the nonce only after the signature verifies.",
-            "02-B3": "Accept timestamps within 5 minutes of server time. Keep nonces for at least the same period. Keep clocks synchronized.",
+            "02-B3": "Accept timestamps within 5 minutes of server time. Keep nonces for at least the same period, keyed by keyId and nonce. Keep clocks synchronized.",
             "02-B4": "Store keys in a secrets manager on both sides, versioned. Rotate with a short overlap in which both versions verify, then retire the old one.",
             "02-B5": "Ensure proxies and gateways pass signed components through unchanged, or verify at the edge.",
             "02-O1": "Use RFC 9421 HTTP Message Signatures, with the content-digest field from RFC 9530, instead of a custom format.",
