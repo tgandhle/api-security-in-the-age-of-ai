@@ -858,6 +858,7 @@
             "15-B6": "For an endpoint backed by a model, the budget ceiling for each caller or key is enforced: the call that would take the spend over it is refused, so the spend never passes it. An alert is an addition and never the control. OWASP API4:2023 accepts a billing alert where a spending limit cannot be set. For model spend this project does not, for the reason in section 2 and lab checks 39 to 43. Module 31 sets the same default for an agent run.",
             "15-B7": "Hold counters in a store every instance shares, and test against a second instance rather than a second request.",
             "15-B8": "State what the limit is per, and know the cost of obtaining another one of those.",
+            "15-B9": "Key every counter by what the limit is per, and put a per-caller limit beneath any global ceiling.",
             "15-O1": "Return Retry-After, defined in RFC 9110 section 10.2.3, on refusals where you want clients to back off predictably rather than retry immediately.",
             "15-O2": "Drop rather than answer when the volume makes answering the expensive part. RFC 6585 permits this explicitly."
           },
@@ -871,7 +872,8 @@
             "rate-07",
             "rate-08",
             "rate-09",
-            "rate-10"
+            "rate-10",
+            "rate-11"
           ],
           "sources": [
             "https://api-security.owasp.org/editions/2023/en/0xa4-unrestricted-resource-consumption/",
