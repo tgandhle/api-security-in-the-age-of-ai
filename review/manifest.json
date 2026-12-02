@@ -690,7 +690,7 @@
             "09-S5": "A server may answer 404 in place of 403. RFC 9110 section 15.5.4 says an origin server that wishes to hide the current existence of a forbidden target resource \"MAY instead respond with a status code of 404 (Not Found)\", and section 15.5.5 says a 404 indicates that the origin server \"did not find a current representation for the target resource or is not willing to disclose that one exists\". The RFC allows either code, so choose the refusal code deliberately.",
             "09-B1": "Load the object, read the owner from the loaded record, compare with the identity authentication produced, and refuse before any part of the response is built.",
             "09-B2": "Never read the owner from a request parameter, header or body field.",
-            "09-B3": "Filter list endpoints in the query. Never after serialisation and never in the client.",
+            "09-B3": "Filter list endpoints in the query, before any page limit. Never after serialisation and never in the client.",
             "09-B4": "Apply the check on every verb the object is exposed under, not only reads.",
             "09-B5": "Give every related object its own check in its own handler. Reaching it through an object you own does not transfer ownership.",
             "09-B6": "Return 404 for anything the caller may not see, consistently across the service.",
