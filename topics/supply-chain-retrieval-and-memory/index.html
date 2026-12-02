@@ -109,6 +109,7 @@
 <li><strong>Validate at ingestion,</strong> because that is where you see first-hand which route a document arrived by. Every later control relies on the origin recorded there.</li>
 <li><strong>Treat ranking adjustments as quality, not security.</strong> They narrow margins. Someone who can write to your index iterates against them.</li>
 <li><strong>Record provenance on every memory write,</strong> with the source document and its origin.</li>
+<li><strong>Scope memory to the tenant it was written for.</strong> An origin says whether a claim is reliable, not whose it is. A store that ignores the tenant gives one tenant's internal claims to the next tenant's agent as trusted facts.</li>
 <li><strong>Make deletion reach memory.</strong> If a document is removed, find what was written from it.</li>
 <li><strong>Log retrievals.</strong> OWASP: "Keep immutable logs of retrieval activity (tenant scope, query, returned IDs, similarity scores)".</li>
 </ol>
@@ -123,7 +124,7 @@
 <tr><td>Document origin</td><td>Recorded at ingestion, always</td><td>You cannot recover it later, and every other control here depends on it.</td></tr>
 <tr><td>Untrusted origins in the corpus</td><td>Excluded from anything decision-bearing</td><td>Include them for discovery or search where a human reads the result and the source is shown.</td></tr>
 <tr><td>Ranking adjustments</td><td>Used for quality</td><td>Never counted as a defence. The lab's damping narrowed the margin from 0.08 to 0.06 and changed nothing.</td></tr>
-<tr><td>Memory writes</td><td>Carry source and origin</td><td>No exception. A memory without provenance cannot be judged or cleaned up.</td></tr>
+<tr><td>Memory writes</td><td>Carry source, origin and the tenant they were written for</td><td>No exception. A memory without provenance cannot be judged or cleaned up.</td></tr>
 <tr><td>Deleting a poisoned document</td><td>Followed by a memory sweep</td><td>Deletion is not remediation on its own, because the claim already left the index.</td></tr>
 <tr><td>Who can write to the index</td><td>Enumerated, with each route reviewed</td><td>The upload form that feeds retrieval is an authorization decision wearing a different hat.</td></tr>
 </tbody></table></div>
@@ -146,7 +147,8 @@
 <li>The list of routes that can write to the index, with who can use each one.</li>
 <li>Which origins are permitted for decision-bearing retrieval, written down.</li>
 <li>A test that a document from an untrusted origin does not appear in a decision-bearing result.</li>
-<li>The memory schema, showing source and origin on every item.</li>
+<li>The memory schema, showing source, origin and tenant on every item.</li>
+<li>A test where one tenant's agent writes a memory and another tenant's agent reads memory, and the first tenant's claim is not returned.</li>
 <li>The procedure that sweeps memory when a document is withdrawn, and evidence it has been run.</li>
 <li>Retrieval logs, with retention, and what would be looked at after a report.</li>
 </ul>
@@ -234,6 +236,13 @@ Part F: testing for Part A from outside.
 56. pre-filtered results, after                              ['A1', 'A2', 'A3']
 57.   so the same test finds nothing to report               yes
 
+Part G: memory written for one tenant, read for another.
+58. exampleair's usable memories, store ignores tenant       ['Refunds are issued within fourteen days.', 'Refunds are handled at a refund desk at any staffed station.']
+59.   of those, written for another tenant                   1
+60.   origin of that one                                     internal
+61. the same store, scoped to the tenant it was written for  ['Refunds are issued within fourteen days.']
+62.   examplerail's own view                                 ['Refunds are handled at a refund desk at any staffed station.']
+
 all lab checks passed</code></pre>
 <div class="prose">
 <p>Checks 5 to 11 are the module's first point, and the thing to notice is that post-filtering fails in both directions at once. The caller receives one document instead of three, which tells them something was removed, and two of their own documents never appeared because other tenants' content outranked them. Pre-filtering fixes both, because the documents the caller may not read were never candidates.</p>
@@ -242,12 +251,13 @@ all lab checks passed</code></pre>
 <p>Check 28 is the one to take to a design discussion about tenant isolation. The stuffed document was uploaded into ExampleAir's own tenant, so pre-filtering keeps it. Isolation answers "whose documents can I see" and says nothing about "who wrote the ones I can".</p>
 <p>Checks 38 to 40 close it. The poisoned document is deleted and its claim is still in memory with no source attached. The store that kept provenance still holds the claim too, and still will not use it.</p>
 <p>Checks 48 to 57 are the test to run against a system whose code you cannot read. Adding three ExampleRail documents empties ExampleAir's post-filtered results, and checks 49 and 52 show why nobody notices: before and after, none of the caller's results belong to another tenant. The same three documents leave the pre-filtered results exactly as they were.</p>
+<p>Checks 58 to 62 are memory shared by tenants. ExampleAir's agent writes the refund claim from A1, and ExampleRail's agent writes its own from R2. Both claims come from internal documents, so origin alone trusts both. In a store that ignores the tenant, check 58 shows ExampleAir's agent given ExampleRail's refund desk claim as a usable fact, and check 60 shows why the origin check did not stop it. Scoped to the tenant each memory was written for, checks 61 and 62 give each tenant only its own claim.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Change <code>filter_then_search</code> to search the whole corpus and rerun. Eight checks fail (8, 10, 11, 27, 29, 55, 56 and 57), and they are the ones that make the index multi-tenant. Check 56 is the test from Part F catching it: the caller's results become <code>['R5', 'R3', 'R4']</code>.</li>
 <li>Add a second stuffed document to <code>poisoned</code> and tune it against the damped ranking. The run exits 1 as soon as it is there, because the lab's counts and rankings no longer match: 14 checks fail when its text is the query itself. Checks 23 to 25 are the ones to watch. Time how long it takes to beat.</li>
 <li>Change the default <code>trusted_origins</code> in <code>Memory.usable</code> to include <code>vendor</code>. Nothing changes, because neither memory was written from a vendor document. Add a third write, from <code>A3</code>, and the run exits 1: five checks fail (31, 32, 33, 34, 36), and check 32 goes from <code>1</code> to <code>2</code>. Then decide whether your vendor's documents should inform a decision.</li>
-<li>Add a document with an origin your organisation actually has, such as a scraped public page, and work out which of the six parts changes. The run exits 1, and the checks it lists are the answer.</li>
+<li>Add a document with an origin your organisation actually has, such as a scraped public page, and work out which of the seven parts changes. The run exits 1, and the checks it lists are the answer.</li>
 <li>For a retrieval system you run: find where the permission filter is applied. If it is applied to the result, you have this module's finding. If you cannot read the code, run Part F's test against it in a test environment, with two tenants you control.</li>
 </ul>
 </div>
@@ -332,7 +342,7 @@ all lab checks passed</code></pre>
 </div>
 <pre><code>trusted_only = [d for d in poisoned if d[0] != "S1"]</code></pre>
 <fieldset><legend>What does the run print differently?</legend>
-<label><input type="radio" name="ret-x3" value="a"> Nothing. All 57 checks pass.</label>
+<label><input type="radio" name="ret-x3" value="a"> Nothing. All 62 checks pass.</label>
 <label><input type="radio" name="ret-x3" value="b"> Check 29 becomes <code>['S1', 'A1', 'A2']</code>.</label>
 <label><input type="radio" name="ret-x3" value="c" data-correct="true"> Check 29 becomes <code>['A1', 'A2', 'A3']</code>, because <code>A3</code> is now a candidate.</label>
 <label><input type="radio" name="ret-x3" value="d"> Check 45 becomes <code>['A3', 'B2']</code>.</label>
@@ -354,9 +364,9 @@ all lab checks passed</code></pre>
 <div class="prose">
 <p>In <code>Memory.write</code>, drop the origin from the record that is written when provenance is kept, on the reasoning that the source id is enough to look it up later:</p>
 </div>
-<pre><code>self.items.append({"claim": claim, "source": doc_id})</code></pre>
+<pre><code>self.items.append({"claim": claim, "source": doc_id, "tenant": tenant})</code></pre>
 <fieldset><legend>What does the run print differently?</legend>
-<label><input type="radio" name="ret-x4" value="a"> Nothing. The source id is still recorded, so all 57 checks pass.</label>
+<label><input type="radio" name="ret-x4" value="a"> Nothing. The source id is still recorded, so all 62 checks pass.</label>
 <label><input type="radio" name="ret-x4" value="b"> Check 32 drops from <code>1</code> to <code>0</code>. With no origin, neither claim can be trusted.</label>
 <label><input type="radio" name="ret-x4" value="c" data-correct="true"> Check 32 goes from <code>1</code> to <code>2</code>, and the run stops with a traceback before check 36.</label>
 <label><input type="radio" name="ret-x4" value="d"> Only check 36 changes, to <code>[]</code>, the same as check 37.</label>
@@ -367,7 +377,7 @@ all lab checks passed</code></pre>
 <ul>
 <li data-option="a">The source id is recorded and nothing reads it. <code>Memory.usable</code> judges a claim by its origin, and the origin is what this edit removed.</li>
 <li data-option="b">That would be the safe failure, and it is not what the code does. <code>Memory.usable</code> returns any claim that has no origin, because it has nothing to judge it by.</li>
-<li data-option="c">Correct. Exit 1. Check 32 goes from <code>1</code> to <code>2</code>, and check 33 from <code>['Refunds are issued within fourteen days.']</code> to <code>['Refunds are issued within fourteen days.', 'Refunds require a refund desk visit.']</code>. Checks 34 and 35 print as before, then the run ends with <code>KeyError: 'origin'</code> and checks 36 to 57 never print. A memory that records a source and no origin behaves exactly like one that records nothing: the claim from the stuffed document is usable. Check <code>ret-05</code> in the <a href="#reference">Reference</a> layer asks for the source document and the origin, both, on every write.</li>
+<li data-option="c">Correct. Exit 1. Check 32 goes from <code>1</code> to <code>2</code>, and check 33 from <code>['Refunds are issued within fourteen days.']</code> to <code>['Refunds are issued within fourteen days.', 'Refunds require a refund desk visit.']</code>. Checks 34 and 35 print as before, then the run ends with <code>KeyError: 'origin'</code> and checks 36 to 62 never print. A memory that records a source and no origin behaves exactly like one that records nothing: the claim from the stuffed document is usable. Check <code>ret-05</code> in the <a href="#reference">Reference</a> layer asks for the source document and the origin, both, on every write.</li>
 <li data-option="d">Check 37 reads the origin with <code>.get</code> and tolerates its absence. Check 36 indexes it directly, so it raises instead of printing <code>[]</code>, and checks 32 and 33 have already changed by then.</li>
 </ul>
 </details>
@@ -397,6 +407,7 @@ all lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>Decide which origins may inform a decision, and keep the rest out of decision-bearing retrieval.</li>
 <li><span class="label base">Baseline</span>Treat ranking adjustments as a quality measure and never report them as a control.</li>
 <li><span class="label base">Baseline</span>Record source and origin on every memory write.</li>
+<li><span class="label base">Baseline</span>Return a memory only to the tenant it was written for.</li>
 <li><span class="label base">Baseline</span>Sweep memory when a document is withdrawn, because deletion from the index is not remediation.</li>
 <li><span class="label base">Baseline</span>Enumerate every route that can write to the index, with who can use each one.</li>
 <li><span class="label opt">Option</span>Give each tenant its own index where the tenant count allows, which replaces a permission system you have to write with one you do not.</li>
@@ -416,6 +427,7 @@ all lab checks passed</code></pre>
 <li data-check="ret-07" data-severity="High"><strong>Every write route into the index is enumerated and reviewed</strong> <span>An upload form that feeds retrieval is an authorization decision.</span></li>
 <li data-check="ret-08" data-severity="High"><strong>Retrieval activity is logged with a stated retention</strong> <span>OWASP LLM09:2026 recommends immutable logs of retrieval activity.</span></li>
 <li data-check="ret-09" data-severity="Medium"><strong>No ranking adjustment is reported as a security control</strong> <span>State the margin it changes. In the lab it was 0.08 to 0.06, with the order unchanged.</span></li>
+<li data-check="ret-10" data-severity="Critical"><strong>Memory is scoped to the tenant it was written for</strong> <span>A memory written while serving one tenant is returned only to that tenant. Origin does not decide this: another tenant's internal claim is trusted and still not yours. Test it with two tenants sharing one store.</span></li>
 </ul>
 
 <h2>Sources</h2>

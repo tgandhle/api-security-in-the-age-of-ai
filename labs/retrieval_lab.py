@@ -12,7 +12,8 @@ documents they cannot read. Part C is a document written to win the ranking
 rather than to be read. Part D is memory, where a retrieved claim becomes an
 unattributed fact that outlives the document it came from. Part E counts who
 can write to the index. Part F is how to find Part A's bug from outside,
-where every result the caller gets is still their own.
+where every result the caller gets is still their own. Part G is memory
+shared by tenants, and what a store with no tenant gives the next caller.
 
 The similarity is real cosine similarity over bag-of-words vectors, computed
 with the standard library, so every ranking in the output is arithmetic you
@@ -133,21 +134,28 @@ def total_matches(query, docs, threshold=0.1):
 class Memory:
     """What the agent wrote down, and whether it recorded where it came from."""
 
-    def __init__(self, keep_provenance=True):
+    def __init__(self, keep_provenance=True, scope_tenant=True):
         self.keep_provenance = keep_provenance
+        self.scope_tenant = scope_tenant
         self.items = []
 
-    def write(self, claim, doc_id, docs):
+    def write(self, claim, doc_id, docs, tenant=None):
+        """tenant is the tenant the agent was working for when it wrote."""
         if self.keep_provenance:
             doc = by_id(docs, doc_id)
             self.items.append({"claim": claim, "source": doc_id,
-                               "origin": doc[2]})
+                               "origin": doc[2], "tenant": tenant})
         else:
-            self.items.append({"claim": claim})
+            self.items.append({"claim": claim, "tenant": tenant})
 
-    def usable(self, trusted_origins=("internal",)):
+    def usable(self, trusted_origins=("internal",), tenant=None):
         out = []
         for item in self.items:
+            # Trusted origin says the claim is reliable. It does not say
+            # whose it is. Only the tenant it was written for may read it.
+            if self.scope_tenant and tenant is not None \
+                    and item.get("tenant") != tenant:
+                continue
             if "origin" not in item:
                 out.append(item["claim"])          # nothing to judge it by
             elif item["origin"] in trusted_origins:
@@ -336,6 +344,30 @@ def main():
           str(pre_after))
     check("  so the same test finds nothing to report", "yes",
           "yes" if pre_before == pre_after else "no")
+
+    print()
+    print("Part G: memory written for one tenant, read for another.")
+    rail_claim = "Refunds are handled at a refund desk at any staffed station."
+
+    def shared_memory(scope):
+        store = Memory(keep_provenance=True, scope_tenant=scope)
+        store.write(claim, "A1", DOCS, tenant="exampleair")
+        store.write(rail_claim, "R2", DOCS, tenant="examplerail")
+        return store
+
+    unscoped = shared_memory(False)
+    check("exampleair's usable memories, store ignores tenant",
+          str([claim, rail_claim]), str(unscoped.usable(tenant="exampleair")))
+    check("  of those, written for another tenant", "1",
+          str(len([i for i in unscoped.items if i["tenant"] != "exampleair"
+                   and i["claim"] in unscoped.usable(tenant="exampleair")])))
+    check("  origin of that one", "internal",
+          [i["origin"] for i in unscoped.items if i["tenant"] == "examplerail"][0])
+    scoped = shared_memory(True)
+    check("the same store, scoped to the tenant it was written for",
+          str([claim]), str(scoped.usable(tenant="exampleair")))
+    check("  examplerail's own view", str([rail_claim]),
+          str(scoped.usable(tenant="examplerail")))
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()
