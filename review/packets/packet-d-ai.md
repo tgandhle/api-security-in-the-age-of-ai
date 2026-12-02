@@ -7,7 +7,7 @@ Scope: MCP authorization, agent-to-agent, prompt injection and output handling, 
 
 | Module | Lesson | Claims | Checklist items |
 |---|---|---|---|
-| 20 | MCP server authorization | 25 | 8 |
+| 20 | MCP server authorization | 26 | 9 |
 | 21 | Agent-to-agent | 23 | 9 |
 | 22 | Prompt injection and output handling | 30 | 13 |
 | 23 | Agent authority and approvals | 19 | 10 |
@@ -48,11 +48,12 @@ Confirm the cited source says this, at the strength stated: must, should or may.
 
 Confirm each is technically sound. These are the project's position, not a source's.
 
-- **20-B1** Record the protocol revision the implementation targets, and recheck it against the current one on a schedule.
-- **20-B2** Test audience validation with a token your own authorization server issued for a different resource, not only with a forged one.
-- **20-B3** Keep scopes_supported to the minimal set for basic functionality, since the client's documented fallback requests all of it.
-- **20-B4** Require authorization on any HTTP-transport server, treating the specification's optionality as covering stdio servers only.
-- **20-B5** Generate state handles from a secure random source and bind them to the authenticated user, keyed by the pair of user ID and handle rather than one joined string.
+- **20-B1** Key any cache of upstream tokens by the user the token names and its scope.
+- **20-B2** Record the protocol revision the implementation targets, and recheck it against the current one on a schedule.
+- **20-B3** Test audience validation with a token your own authorization server issued for a different resource, not only with a forged one.
+- **20-B4** Keep scopes_supported to the minimal set for basic functionality, since the client's documented fallback requests all of it.
+- **20-B5** Require authorization on any HTTP-transport server, treating the specification's optionality as covering stdio servers only.
+- **20-B6** Generate state handles from a secure random source and bind them to the authenticated user, keyed by the pair of user ID and handle rather than one joined string.
 
 ### Alternatives (Option)
 
@@ -93,6 +94,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | mcp-06 | Medium | `oauth` | **The iss parameter is compared as a simple string** Against an issuer recorded before the redirect, with no case folding, port elision, trailing-slash or percent-encoding normalisation applied first. |
 | mcp-07 | High | `mcp` | **scopes_supported is the minimal set, and challenges carry a scope** A challenge with no scope sends a correct client to request the entire published catalogue. |
 | mcp-08 | Medium | `mcp` | **The targeted protocol revision is recorded and reviewed** MCP revisions are dated and change on backwards incompatible changes. A review against an older revision can be wrong rather than merely stale. |
+| mcp-09 | Critical | `mcp` | **A cached upstream token is keyed by the user and scope** A cache keyed by scope alone sends a later user's request upstream with the first user's token, so the upstream serves that user's data. Test it with two users calling the same tool in turn. |
 
 ## Module 21: Agent-to-agent
 

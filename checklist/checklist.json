@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "2e7b2fc43c08d552",
+  "data_version": "f2d8d9718cdd1cb9",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -12,7 +12,7 @@
   "rubric_version": "3.1",
   "applicability_model_version": "3",
   "counts": {
-    "Critical": 69,
+    "Critical": 70,
     "High": 171,
     "Medium": 92
   },
@@ -472,6 +472,22 @@
           ]
         },
         "reason": "The item is about an MCP server on an HTTP transport and nothing else."
+      }
+    },
+    {
+      "id": "mcp-09",
+      "severity": "Critical",
+      "title": "A cached upstream token is keyed by the user and scope",
+      "detail": "A cache keyed by scope alone sends a later user's request upstream with the first user's token, so the upstream serves that user's data. Test it with two users calling the same tool in turn.",
+      "lesson": "MCP server authorization",
+      "lesson_path": "topics/mcp-server-authorization/index.html#reference",
+      "applicability": {
+        "condition": {
+          "all_of": [
+            "mcp"
+          ]
+        },
+        "reason": "The cache holds tokens an MCP server obtains for upstream APIs while serving MCP clients, so the item needs an MCP server."
       }
     },
     {

@@ -1332,11 +1332,12 @@
             "20-S15": "Authorization servers and MCP clients \"SHOULD support OAuth Client ID Metadata Documents\" and \"MAY support the OAuth 2.0 Dynamic Client Registration Protocol\", which is \"deprecated and retained for backwards compatibility\". MCP 2026-07-28, Authorization, Overview.",
             "20-S16": "\"descriptions of tool behavior such as annotations should be considered untrusted, unless obtained from a trusted server\". MCP 2026-07-28, Specification, Security and Trust & Safety.",
             "20-S17": "MCP clients deployed to a server \"MUST consider SSRF risks\" when fetching OAuth-related URLs, \"SHOULD require HTTPS\" and \"SHOULD block requests to private and reserved IP address ranges\". MCP 2026-07-28, Security Best Practices, Server-Side Request Forgery. RFC 9728 section 7.7.",
-            "20-B1": "Record the protocol revision the implementation targets, and recheck it against the current one on a schedule.",
-            "20-B2": "Test audience validation with a token your own authorization server issued for a different resource, not only with a forged one.",
-            "20-B3": "Keep scopes_supported to the minimal set for basic functionality, since the client's documented fallback requests all of it.",
-            "20-B4": "Require authorization on any HTTP-transport server, treating the specification's optionality as covering stdio servers only.",
-            "20-B5": "Generate state handles from a secure random source and bind them to the authenticated user, keyed by the pair of user ID and handle rather than one joined string.",
+            "20-B1": "Key any cache of upstream tokens by the user the token names and its scope.",
+            "20-B2": "Record the protocol revision the implementation targets, and recheck it against the current one on a schedule.",
+            "20-B3": "Test audience validation with a token your own authorization server issued for a different resource, not only with a forged one.",
+            "20-B4": "Keep scopes_supported to the minimal set for basic functionality, since the client's documented fallback requests all of it.",
+            "20-B5": "Require authorization on any HTTP-transport server, treating the specification's optionality as covering stdio servers only.",
+            "20-B6": "Generate state handles from a secure random source and bind them to the authenticated user, keyed by the pair of user ID and handle rather than one joined string.",
             "20-O1": "Bind the MCP server's access tokens to their holder with the mechanisms in module 7 where a stolen bearer token is in the threat model.",
             "20-O2": "Expire state handles as well as binding them, where the workflow has a natural lifetime.",
             "20-O3": "Route the client's OAuth discovery requests through an egress proxy that blocks internal destinations, which the Security Best Practices document suggests for server-side client deployments."
@@ -1349,7 +1350,8 @@
             "mcp-05",
             "mcp-06",
             "mcp-07",
-            "mcp-08"
+            "mcp-08",
+            "mcp-09"
           ],
           "sources": [
             "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization",
