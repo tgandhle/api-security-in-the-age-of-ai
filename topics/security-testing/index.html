@@ -110,6 +110,12 @@
 <p>The ASVS words each of these as a statement a verifier can pass or fail. Requirement 8.2.1 (Level 1): "Verify that the application ensures that function-level access is restricted to consumers with explicit permissions." Requirement 8.2.2 (Level 1): "Verify that the application ensures that data-specific access is restricted to consumers with explicit permissions to specific data items to mitigate insecure direct object reference (IDOR) and broken object level authorization (BOLA)." The matrix needs something to derive its expected column from, and the ASVS asks for that too. Requirement 8.1.1 (Level 1): "Verify that authorization documentation defines rules for restricting function-level and data-specific access based on consumer permissions and resource attributes."</p>
 </div>
 
+<h3>One caller's request, then another's</h3>
+<div class="prose">
+<p>Every cell of the matrix runs on a fresh copy of the test environment, which is what makes the result repeatable. It also hides a kind of flaw: anything one caller's request leaves behind that changes the next caller's answer. One example is a response cache keyed by the path and not by the caller. The owner's read fills it, and the next caller to ask for that path gets the owner's answer. Each request on its own is checked correctly, so no cell on a fresh environment can see it.</p>
+<p>The test that does see it sends two callers' requests to the same instance and compares. For each read the description limits to the owner, record the answer another customer gets on a fresh instance, then the answer to the same request right after the owner made it. If the two differ, one caller's activity reached another caller's answer. Part G of the lab plants that cache in a fourth build, v4. The functional suite, the matrix, the generated inputs, the inventory and every regression record pass on it, and the two-caller test finds both reads that leak. <a href="../supply-chain-retrieval-and-memory/index.html">Module 25</a>, Part F, is the same test for search: add documents in one tenant and watch another tenant's results.</p>
+</div>
+
 <h3>The description as the inventory</h3>
 <div class="prose">
 <p>An OpenAPI description lists what an API offers in a form a program can read. OpenAPI 3.2.1 says of itself that it "defines a standard, language-agnostic interface to HTTP APIs which allows both humans and computers to discover and understand the capabilities of the service without access to source code, documentation, or through network traffic inspection". As this project reads it, the specification describes an API and sets no security requirement on one. For a tester it holds four things:</p>
@@ -258,6 +264,7 @@
 <p><strong>Doesn't cover what the description leaves out.</strong> Every generated test starts from the description. An undocumented operation gets no matrix cells and no generated inputs. The inventory probe finds it only if its path is on the list of guesses. The unreleased development version of the WSTG (commit 8df290a, 30 September 2026) says of a published description: "Keep in mind that this document, however well intentioned, may not be accurate, and also may not disclose the complete API."</p>
 <p><strong>Doesn't test the description itself.</strong> The matrix takes its expected results from the description. If the description wrongly says any customer may cancel any booking, the matrix expects 200, gets 200 and reports a match. The second Try next item in section 7 measures this. A design review is what questions the rule.</p>
 <p><strong>Doesn't test business rules.</strong> No schema says a booking may be refunded once. Each rule needs a person who knows it to write a test for it. WSTG test WSTG-v42-BUSL-05 is about exactly this kind of rule, a function that may only be used a limited number of times, and says misuse cases must be created for it.</p>
+<p><strong>Doesn't see one caller's effect on another, unless you test for it.</strong> A fresh environment per case is what makes the matrix repeatable, and it is also why the matrix cannot see a cache, a counter or any other state that callers share. Part G of the lab measures this: v4 passes everything in Parts B to F.</p>
 <p><strong>Doesn't outlast the build.</strong> The result describes one build. The next change can remove a check. That is why the cases stay in the pipeline.</p>
 <div class="callout warn"><strong>A refusal can be for the wrong reason.</strong> If every generated input is sent with a credential that is not allowed to call the operation, every one is refused with 403 before the API looks at the input, and the run looks clean. The valid control cases are what expose this: they are refused too. Exercise 3 measures it.</div>
 </div>
@@ -277,6 +284,7 @@
 <li>The inventory comparison reports both directions: deployed and not described, and described and not deployed.</li>
 <li>Each business flow that costs something when repeated has a test written for its rule.</li>
 <li>After a matrix run, the number of refusals in the API's log equals the number of refusals the harness received.</li>
+<li>For each read limited to its owner, another caller gets the same answer on a fresh environment as right after the owner made the same request.</li>
 <li>Every finding has a stored request that fails on the build with the flaw and passes on the fixed build, and it runs on every change.</li>
 <li>The report lists what was tested and what was not, and no real personal data appears in it.</li>
 </ul>
@@ -284,7 +292,7 @@
 
 <h2>7. Lab</h2>
 <div class="prose">
-<p>Download <a href="../../labs/security_testing_lab.py"><code>labs/security_testing_lab.py</code></a> and run it with Python 3. It needs no packages beyond the standard library. On Windows, use <code>py -3</code> wherever this page shows <code>python3</code>. The lab is a small test harness and the API it tests, in one file. The API is a Python object, a request is a method call, and nothing opens a socket. Every test case runs against a fresh copy of the API with the same test data, and every generated input comes from a fixed list, so the output is the same on every run. The API comes in three builds: v1 is what shipped, v2 fixes the six planted flaws, and v3 also enforces the refund rule.</p>
+<p>Download <a href="../../labs/security_testing_lab.py"><code>labs/security_testing_lab.py</code></a> and run it with Python 3. It needs no packages beyond the standard library. On Windows, use <code>py -3</code> wherever this page shows <code>python3</code>. The lab is a small test harness and the API it tests, in one file. The API is a Python object, a request is a method call, and nothing opens a socket. Every test case runs against a fresh copy of the API with the same test data, and every generated input comes from a fixed list, so the output is the same on every run. The API comes in four builds: v1 is what shipped, v2 fixes the six planted flaws, v3 also enforces the refund rule, and v4 is v3 behind a response cache that does not know who is asking.</p>
 </div>
 <pre><code>$ python3 labs/security_testing_lab.py
 ExampleAir is fictional. Every request in this lab is a method call on an object in this file.
@@ -355,7 +363,17 @@ Part F: every finding as a regression record, on v1, v2, v3.
 53. records that fail on v1, v2, v3                                   [7, 1, 0]
 54. every finding above has a record                                  True
 
-all 54 lab checks passed</code></pre>
+Part G: one caller's request, then another's, on the same API.
+55. v4: functional tests passed, of 8                                 8
+56. v4: security findings from the harness, Parts B to D              []
+57. v4: regression records that fail                                  0
+58. reads limited to the owner, tried by the other customer           4
+59.   cust-b on acct-a's object: alone, then after the owner's read   [[404, 200]]
+60.   the email cust-b reads from acct-a's profile after that         a@customer.example
+61. v4: influence findings                                            ["getBooking: answer depends on another caller's request", "getProfile: answer depends on another caller's request"]
+62. v3: influence findings, the same test without the cache           []
+
+all 62 lab checks passed</code></pre>
 <div class="prose">
 <p>Checks 3 to 9 are the attack. Eight functional tests, eight passes, eight requests, none of them a refusal, and then two requests that should have been refused and were not.</p>
 <p>Checks 10 to 18 are the matrix. Check 11 is counted before anything is sent: 26 cells expect 200, 8 expect 401, 8 expect 403 and 14 expect 404. Six cells are allowed that should not be, and check 18 groups them into two findings. Check 15 is why there are two customers: each one reached the other's booking. Check 16 is a difference in the other direction. The description promises a receipt operation and the API refuses all four callers who should get it. That is not a security finding. Part D explains it.</p>
@@ -363,6 +381,7 @@ all 54 lab checks passed</code></pre>
 <p>Checks 29 to 34 are the inventory. Seventy requests, eight that answer, one that the description does not list and one that the description lists and nothing answers. Check 34 is the lab checking itself: the harness reported the six planted flaws and nothing else, so a false positive would fail the lab.</p>
 <p>Checks 35 to 45 are the limit. On v2 the harness reports nothing and the functional suite still passes. Checks 38 and 39 are the detection test: 27 refusals received, 27 events logged. Then checks 40 and 41: the build with no findings refunds one booking twice. Check 42 is the same two requests on v3.</p>
 <p>Checks 46 to 54 replay each finding as a stored record on all three builds. REG-07 is the only one that still fails on v2. REG-01 does what its re-test row says: after <code>cust-b</code>'s <code>DELETE</code> is refused with <code>404</code>, the owner reads the booking and it must still be <code>confirmed</code>. A build that cancels the booking and then answers <code>404</code> passes a record that checks the status alone. With the extra read, REG-01 fails on it.</p>
+<p>Checks 55 to 62 are Part G. v4 is v3 behind a response cache keyed by method and path. Checks 55 to 57 are everything above, on v4: eight functional passes, no findings, no regression record failing. Check 59 is the two-caller test on one pair: <code>cust-b</code> asking for <code>acct-a</code>'s object gets <code>404</code> on a fresh API and <code>200</code> right after <code>cust-a</code> asked, and check 60 is what that <code>200</code> carries, <code>acct-a</code>'s email. Check 61 names both reads, and check 62 runs the same test on v3 and finds nothing, so the test does not fire on an API without the cache.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Put the debug route back into the fixed build: change <code>V2 = Build("v2", ("refund-twice",))</code> to <code>V2 = Build("v2", ("refund-twice", "debug-route"))</code>. Three checks fail and the lab exits 1. Check 36 lists <code>GET /debug/config: not in the description</code>, check 51 shows REG-06 failing on v2, and check 53 becomes <code>[7, 2, 0]</code>. This is the regression suite doing its job: a flaw that was fixed came back, and two independent tests say so.</li>
@@ -410,7 +429,7 @@ all 54 lab checks passed</code></pre>
 <details class="exercise-answers"><summary>Every option, and why</summary>
 <ul>
 <li data-option="a">The agent is allowed to cancel any booking, so its cells expect 200 and get 200. An identity that is allowed everywhere cannot reveal a missing ownership check.</li>
-<li data-option="b">Correct. Exit 1, fourteen failures. The matrix shrinks from 56 cells to 24, and check 11 shows <code>404 x0</code>: not one cell expects an ownership refusal, because the only customer owns the only object the harness knows about. Check 15 prints <code>[]</code>. The missing check on cancelling is still in the API and the matrix has no cell that could find it. The refund flaw survives as one cell, <code>refundBooking x1</code>, because a role check needs only one account of the wrong role. Check <code>test-04</code> in the <a href="#reference">Reference</a> layer asks for two accounts for this reason.</li>
+<li data-option="b">Correct. Exit 1, seventeen failures. The matrix shrinks from 56 cells to 24, and check 11 shows <code>404 x0</code>: not one cell expects an ownership refusal, because the only customer owns the only object the harness knows about. Check 15 prints <code>[]</code>. The missing check on cancelling is still in the API and the matrix has no cell that could find it. The refund flaw survives as one cell, <code>refundBooking x1</code>, because a role check needs only one account of the wrong role. Part G loses its second caller as well: check 58 prints <code>0</code>, checks 59 and 61 print <code>[]</code>, and the cache in v4 is now invisible to every test in the lab. Check <code>test-04</code> in the <a href="#reference">Reference</a> layer asks for two accounts for this reason.</li>
 <li data-option="c">It is the other way round. The function-level finding needs one customer. The object-level finding needs two.</li>
 <li data-option="d">The refund operation is still called by a customer who should get 403 and gets 200. That cell does not need a second customer.</li>
 </ul>
@@ -457,7 +476,7 @@ all 54 lab checks passed</code></pre>
 <ul>
 <li data-option="a">The inputs are the same and the caller is not. Transferring miles and updating a profile are customer operations. The agent gets 403 before the API reads the body.</li>
 <li data-option="b">That is what the run would print without the control cases. The 500 and the mass assignment do disappear: check 24 goes from <code>2</code> to <code>0</code>, check 23 from <code>5</code> to <code>2</code>, and check 28 reads <code>['basic', 'basic']</code>.</li>
-<li data-option="c">Correct. Exit 1, eleven failures. Check 22 rises from 62 to 67: more cases are refused, which looks like an improvement. Check 26 gives it away. Only 4 of the 7 valid boundary cases are accepted, and the harness reports the three that were refused. Two real flaws have gone from the list, replaced by two reports that valid input is refused. The same two reports now appear for v2 and v3 in checks 36 and 44. The unreleased development version of the WSTG (commit 8df290a, 30 September 2026) warns that without the right authentication, tools "may produce false negatives by never reaching the application logic". Check <code>test-06</code> in the <a href="#reference">Reference</a> layer asks for control cases for this reason.</li>
+<li data-option="c">Correct. Exit 1, twelve failures. Check 22 rises from 62 to 67: more cases are refused, which looks like an improvement. Check 26 gives it away. Only 4 of the 7 valid boundary cases are accepted, and the harness reports the three that were refused. Two real flaws have gone from the list, replaced by two reports that valid input is refused. The same two reports now appear for v2, v3 and v4 in checks 36, 44 and 56. The unreleased development version of the WSTG (commit 8df290a, 30 September 2026) warns that without the right authentication, tools "may produce false negatives by never reaching the application logic". Check <code>test-06</code> in the <a href="#reference">Reference</a> layer asks for control cases for this reason.</li>
 <li data-option="d">The booking update accepts the agent, so the oversized note is still accepted and still reported.</li>
 </ul>
 </details>
@@ -506,6 +525,7 @@ all 54 lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>Every operation in the description has a row in an authorization matrix, with two test accounts for each role that owns data and one column with no credentials. Expected results are derived from written rules before the run.</li>
 <li><span class="label base">Baseline</span>Every operation with a request body gets inputs derived from its schema, one mutation at a time, with valid control cases. A 5xx is a finding. An accepted undeclared property is read back.</li>
 <li><span class="label base">Baseline</span>The description is compared with what answers on every change, in both directions.</li>
+<li><span class="label base">Baseline</span>Besides the matrix, every read limited to its owner is sent by the owner and then by another caller on the same instance, and the second answer is compared with the one that caller gets on a fresh instance. A difference is a finding.</li>
 <li><span class="label base">Baseline</span>Each finding records the request, the expected and observed results, the control that failed and how to re-test. Each is kept as an automated test that runs on every change.</li>
 <li><span class="label base">Baseline</span>Report "the cases run were refused", with the cases. Never report "no vulnerabilities".</li>
 <li><span class="label opt">Option</span>Randomly generated inputs in larger numbers. They widen the search for 5xx answers and crashes. Record the seed, and keep them out of shared environments unless the rate is agreed.</li>
