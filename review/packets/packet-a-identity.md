@@ -619,7 +619,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **27-B2** Lock for a short period that grows with each further failure up to a fixed cap. Do not count attempts refused during a lock. Clear the count on a successful sign-in or reset.
 - **27-B3** For an unknown account, verify against a dummy record and count the failure, so the status, the body, the work and the eventual 429 are the same as for a real account.
 - **27-B4** Generate reset tokens with 32 bytes from a cryptographic generator, store only a hash, tie each to one account, expire it after 15 minutes, delete it on use, and let a new request replace the old token.
-- **27-B5** Limit reset messages per account and source, with a higher cap per account. The lab uses 3 an hour per source and 10 an hour per account.
+- **27-B5** Count the reset message quota for an account over a window no longer than the token's lifetime. The lab sends at most 3 per 15 minutes, the life of its token.
 - **27-B6** After a reset, end the account's sessions, notify the user and require a normal sign-in.
 - **27-B7** Require the current password or a second factor to change the sign-in address, the password or the second factor, and notify the previous address.
 - **27-B8** Apply a new sign-in address only when the link sent to it is used. If the address already belongs to an account, send no link, notify that address, and answer the requester as for a free address. The lab notifies the old address rather than asking it to confirm.
