@@ -149,7 +149,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **03-B1** Verify in this order: resolve keyid, check alg against the allowlist, check alg against the key, check required coverage, rebuild the base, verify the signature, recompute the digest, check created and expires, record the nonce.
 - **03-B2** Recompute the digest from the received bytes on every request. Covering content-digest without recomputing it protects the header and not the body.
 - **03-B3** Accept a created value within 300 seconds of server time in either direction, and document that number as the replay window for anything you do not record.
-- **03-B4** Require a nonce, record it only after the signature verifies, and store it where every instance serving the endpoint can see it.
+- **03-B4** Require a nonce, record it only after the signature verifies, and store it where every instance serving the endpoint can see it, keyed by keyid and nonce.
 - **03-B5** Resolve keyid only against keys established out of band. Never fetch key material from a location the caller supplies.
 - **03-B6** Issue a new keyid for every key and accept both during a rotation overlap.
 
@@ -182,7 +182,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | sign-03 | Critical | `request_signing` | **The algorithm is checked against an allowlist and against the key** A valid signature with a disallowed algorithm is rejected. A message claiming a symmetric algorithm for an asymmetric key is rejected. |
 | sign-04 | High | `request_signing` | **Every component the handler trusts is covered** Method, authority, path, content type, body digest, and the query where it carries meaning. Anything uncovered is treated as untrusted in the code, not just in the design document. |
 | sign-05 | Medium | `request_signing` | **A covered component missing from the message is a rejection** The verifier does not substitute a blank value to complete the base. |
-| sign-06 | High | `request_signing` | **Freshness and replay are both bounded** created is inside a stated window, expires is enforced when present, and nonce is recorded after verification in a store shared across instances. |
+| sign-06 | High | `request_signing` | **Freshness and replay are both bounded** created is inside a stated window, expires is enforced when present, and nonce is recorded after verification in a store shared across instances, keyed by keyid and nonce. |
 | sign-07 | Medium | `request_signing` | **Key rotation works without a cutover** A new keyid per key, both accepted during an overlap, and the retirement date recorded. |
 | sign-08 | Medium | `request_signing` | **The choice of symmetric or asymmetric is written down with its reason** If an HMAC is still in use, the threat model states that a breached receiver forging as the caller is accepted. |
 
