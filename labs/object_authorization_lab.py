@@ -10,7 +10,8 @@ Part A is an API with correct authentication and no ownership check. Part B
 adds the check. Part C is the more interesting half: four ways the check is
 present in the codebase and absent in effect, then what sequential
 identifiers do with no check. Part D is what an ownership check does not
-decide.
+decide. Part E is a list endpoint with a page size, where the filter has to
+run before the page is cut.
 
 Needs nothing beyond Python 3.
 
@@ -92,6 +93,18 @@ def list_bookings_unfiltered(store, caller):
 
 def list_bookings_filtered(store, caller):
     return sorted(k for k, v in store.items() if v["owner"] == caller)
+
+
+# ------------------------------------------------------------------- Part E
+
+def page_then_filter(store, caller, limit):
+    """The page is cut from every booking, then the caller's are kept."""
+    return [k for k in sorted(store)[:limit] if store[k]["owner"] == caller]
+
+
+def filter_then_page(store, caller, limit):
+    """The caller's bookings are selected, then the page is cut."""
+    return list_bookings_filtered(store, caller)[:limit]
 
 
 def get_invoice(store, invoice_id, caller=None):
@@ -233,6 +246,23 @@ def main():
     absent = probe(store, "bkg-9999", CALLER, hide_existence=True)
     check("404 for both", "indistinguishable",
           "indistinguishable" if hidden == absent else "existence disclosed")
+
+    print()
+    print("Part E: a list endpoint with a page size of 2.")
+
+    store = fresh()
+    late = page_then_filter(store, CALLER, 2)
+    check("first page, cut first and then filtered", "['bkg-1001']",
+          str(late))
+    check("  every booking on it is the caller's", "yes",
+          "yes" if all(store[k]["owner"] == CALLER for k in late) else "no")
+    early = filter_then_page(store, CALLER, 2)
+    check("first page, filtered first and then cut",
+          "['bkg-1001', 'bkg-1003']", str(early))
+    check("  the caller's booking the first version left out",
+          "['bkg-1003']", str(sorted(set(early) - set(late))))
+    check("  the booking that took its place in the cut", "bkg-1002 (acct-91)",
+          "%s (%s)" % (sorted(store)[1], store[sorted(store)[1]]["owner"]))
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()

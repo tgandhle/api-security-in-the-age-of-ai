@@ -94,7 +94,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 
 - **09-B1** Load the object, read the owner from the loaded record, compare with the identity authentication produced, and refuse before any part of the response is built.
 - **09-B2** Never read the owner from a request parameter, header or body field.
-- **09-B3** Filter list endpoints in the query. Never after serialisation and never in the client.
+- **09-B3** Filter list endpoints in the query, before any page limit. Never after serialisation and never in the client.
 - **09-B4** Apply the check on every verb the object is exposed under, not only reads.
 - **09-B5** Give every related object its own check in its own handler. Reaching it through an object you own does not transfer ownership.
 - **09-B6** Return 404 for anything the caller may not see, consistently across the service.
@@ -124,7 +124,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 |---|---|---|---|
 | bola-01 | Critical | `always` | **Every handler compares the caller with the owner read from the loaded object** Quote the line for each object type. A comparison against a value from the request is not a check. |
 | bola-02 | Critical | `always` | **The check is present on every verb and every path to the object** Reads, writes, deletes, bulk exports, and any older API version still serving traffic. One path without it is the vulnerability. |
-| bola-03 | Critical | `always` | **List endpoints filter in the query** Verified against the query, not the response. Filtering after serialisation or in the client means the data already left. |
+| bola-03 | Critical | `always` | **List endpoints filter in the query** Verified against the query, not the response. Filtering after serialisation or in the client means the data already left. The filter runs before the page limit, or other customers' objects take the caller's places. |
 | bola-04 | Critical | `always` | **Related and embedded objects are checked in their own handlers** Test each referenced object directly as a second caller. Reaching it through an object you own does not make it yours. |
 | bola-05 | High | `always` | **A second authenticated caller is refused, and there is a test that proves it** Per object type, in the build, and a failure stops the deployment. |
 | bola-06 | Medium | `always` | **Refusals do not disclose existence** The same status and body whether the object exists or not, consistently across the service, unless an exception is documented. |
