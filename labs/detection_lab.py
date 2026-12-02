@@ -238,8 +238,10 @@ class BookingAPI:
         self.requests = 0
 
     def _request_id(self):
+        # Random, because the id is also returned to the caller. A counter
+        # per host would tell every caller how many requests it served.
         self.requests += 1
-        return "%s-req-%04d" % (self.host, self.requests)
+        return "req-" + secrets.token_hex(8)
 
     def login(self, username, password, source):
         request_id = self._request_id()

@@ -64,9 +64,9 @@
 <li>Suspicious business logic activity, such as an attempt to exceed a limit or to perform steps out of order. <a href="../business-flows-and-idempotency/index.html">Module 11, Business flows and idempotency</a>, names the flows.</li>
 </ul>
 <p>The same cheat sheet warns against logging everything: "There is no one size fits all solution, and a blind checklist approach can lead to unnecessary "alarm fog" that means real problems go undetected."</p>
-<p>The cheat sheet's summary of what each event needs is "when, where, who and what". It adds an interaction identifier, which links every event caused by one request. This course calls it a <a href="../../glossary/index.html#correlation-id">correlation ID</a>. This is one event exactly as the lab writes it, a customer who mistyped one booking id:</p>
+<p>The cheat sheet's summary of what each event needs is "when, where, who and what". It adds an interaction identifier, which links every event caused by one request. This course calls it a <a href="../../glossary/index.html#correlation-id">correlation ID</a>. This is one event exactly as the lab writes it, from one run, a customer who mistyped one booking id:</p>
 </div>
-<pre><code>{"appid": "exampleair.bookings", "datetime": "2026-10-04T09:00:05+00:00", "event": "authz_fail", "host": "api-1", "level": "CRITICAL", "reason": "not_owner", "request_id": "api-1-req-0002", "resource": "bkg-1003", "result": "fail", "route": "GET /bookings/{id}", "source_ip": "198.51.100.7", "userid": "acct-91"}</code></pre>
+<pre><code>{"appid": "exampleair.bookings", "datetime": "2026-10-04T09:00:05+00:00", "event": "authz_fail", "host": "api-1", "level": "CRITICAL", "reason": "not_owner", "request_id": "req-1db5e4af2750df7d", "resource": "bkg-1003", "result": "fail", "route": "GET /bookings/{id}", "source_ip": "198.51.100.7", "userid": "acct-91"}</code></pre>
 <div class="wrap"><table>
 <thead><tr><th>Question</th><th>Fields</th><th>Notes</th></tr></thead>
 <tbody>
@@ -74,7 +74,7 @@
 <tr><td>Where</td><td><code>appid</code>, <code>host</code>, <code>route</code></td><td>The route is a fixed label, not the raw request target. Module 1 gives the reason.</td></tr>
 <tr><td>Who</td><td><code>userid</code>, <code>source_ip</code></td><td>The authenticated account where there is one. At sign-in the user name is whatever the caller typed.</td></tr>
 <tr><td>What</td><td><code>event</code>, <code>level</code>, <code>resource</code>, <code>result</code>, <code>reason</code></td><td>The response to the caller was a plain 404. The reason stays in the log.</td></tr>
-<tr><td>Which request</td><td><code>request_id</code></td><td>The same value goes in every event one request causes, and in the error response, so a support ticket can be matched to a log entry.</td></tr>
+<tr><td>Which request</td><td><code>request_id</code></td><td>The same value goes in every event one request causes, and in the error response, so a support ticket can be matched to a log entry. Make it random: it goes back to the caller, and a counter per host would tell every caller how many requests that host served.</td></tr>
 </tbody></table></div>
 <div class="prose">
 <p><strong>For agents,</strong> record three more things: which agent acted, on whose behalf, and which tool it called with which outcome. The OWASP AI Agent Security Cheat Sheet recommends: "Log all agent decisions, tool calls, and outcomes." The OWASP Top 10 for Agentic Applications for 2026 says under ASI02 Tool Misuse and Exploitation: "Maintain immutable logs of all tool invocations and parameter changes." Recording the person an agent acted for is this project's reasoning, not a quotation: <a href="../delegation-and-token-exchange/index.html">module 19, Delegation and token exchange</a>, puts both identities in the token, and an event that keeps only one of them cannot answer who asked. <a href="../agent-authority-and-approvals/index.html">Module 23, Agent authority and approvals</a>, adds the approval that covered the call.</p>
