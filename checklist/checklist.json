@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "518a8f2ad297c195",
+  "data_version": "820e81dcc807b4ee",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -502,7 +502,7 @@
       "id": "bola-03",
       "severity": "Critical",
       "title": "List endpoints filter in the query",
-      "detail": "Verified against the query, not the response. Filtering after serialisation or in the client means the data already left.",
+      "detail": "Verified against the query, not the response. Filtering after serialisation or in the client means the data already left. The filter runs before the page limit, or other customers' objects take the caller's places.",
       "lesson": "Object-level authorization",
       "lesson_path": "topics/object-level-authorization/index.html#reference",
       "applicability": {
