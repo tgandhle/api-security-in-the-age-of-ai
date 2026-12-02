@@ -1236,6 +1236,14 @@
       },
       "reason": "A process item, but its text limits it to recording the MCP revision, which has no meaning unless the system runs or connects to an MCP server."
     },
+    "mcp-09": {
+      "condition": {
+        "all_of": [
+          "mcp"
+        ]
+      },
+      "reason": "The cache holds tokens an MCP server obtains for upstream APIs while serving MCP clients, so the item needs an MCP server."
+    },
     "a2a-01": {
       "condition": {
         "all_of": [
