@@ -13,7 +13,7 @@ Scope: Security foundations, object, property and function authorization, busine
 | 11 | Business flows and idempotency | 14 | 7 |
 | 13 | Request and response contracts | 15 | 8 |
 | 15 | Rate limiting and cost controls | 21 | 11 |
-| 17 | CORS | 18 | 7 |
+| 17 | CORS | 19 | 7 |
 | 28 | Browser sessions, cookies and CSRF | 22 | 9 |
 | 29 | Security misconfiguration | 22 | 10 |
 
@@ -411,9 +411,10 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **17-B1** Hold an allowlist of exact serialised origins and compare byte for byte. Send the matched origin, or no Access-Control-Allow-Origin header at all.
 - **17-B2** Never construct the header from the request. Reflecting an unchecked origin allows every origin.
 - **17-B3** Send Vary: Origin on every response whose headers depend on the request's origin.
-- **17-B4** Set Access-Control-Max-Age deliberately, knowing the browser ceiling, and treat it as the delay before a tightened policy takes effect.
-- **17-B5** Assert the CORS response headers in tests, against allowed, disallowed and lookalike origins, rather than confirming the integration works in a browser console.
-- **17-B6** Protect state-changing endpoints with anti-forgery tokens and SameSite cookies. CORS does not stop the request arriving.
+- **17-B4** Mark every response that depends on a cookie Cache-Control: private or no-store.
+- **17-B5** Set Access-Control-Max-Age deliberately, knowing the browser ceiling, and treat it as the delay before a tightened policy takes effect.
+- **17-B6** Assert the CORS response headers in tests, against allowed, disallowed and lookalike origins, rather than confirming the integration works in a browser console.
+- **17-B7** Protect state-changing endpoints with anti-forgery tokens and SameSite cookies. CORS does not stop the request arriving.
 
 ### Alternatives (Option)
 

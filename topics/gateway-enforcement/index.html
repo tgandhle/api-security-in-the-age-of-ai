@@ -61,7 +61,7 @@
 <tr><td>Object authorization</td><td>Nothing: it has not loaded the object</td><td>All of it. <a href="../object-level-authorization/index.html">Module 9</a></td></tr>
 <tr><td>Property authorization</td><td>Nothing: it does not know which fields mean what</td><td>All of it. <a href="../property-and-function-authorization/index.html">Module 10</a></td></tr>
 <tr><td>Function authorization</td><td>Refuse a method and path a role may not use</td><td>Enforce it too, for the same reason as authentication</td></tr>
-<tr><td>Rate limiting</td><td>Apply a shared limit across callers</td><td>Apply its own where the limit protects something the service owns</td></tr>
+<tr><td>Rate limiting</td><td>Apply a limit per caller or tenant, with counters shared by every gateway instance</td><td>Apply its own where the limit protects something the service owns</td></tr>
 <tr><td>Schema validation</td><td>Reject a body that does not match the contract</td><td>Validate its own input regardless</td></tr>
 <tr><td>Request size and timeouts</td><td>Enforce them, and this is worth having at the edge</td><td>Enforce its own, because a bypass path has none</td></tr>
 <tr><td>Access logging</td><td>Log every request it sees</td><td>Log too, or bypass traffic is invisible</td></tr>
