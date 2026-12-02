@@ -313,7 +313,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **33-B5** A WebSocket handshake is refused unless its Origin is on an exact-match allowlist and it carries a valid session. Every message is authorized and counted, the session is re-checked, and logout closes the user's sockets.
 - **33-B6** An event stream is readable only from the app's own origin or from origins on an exact CORS allowlist, and opening it changes no data. No long-lived credential goes in its URL.
 - **33-B7** Every event value is JSON-encoded on one data: line, and event types and ids come from the server, never from a caller's text.
-- **33-B8** Every event and every replay is authorized for the stream's caller. Logout ends the user's streams, and the reconnect gets 401. A caller has a maximum number of open streams.
+- **33-B8** Every event and every replay is authorized for the stream's caller. Logout ends the user's streams, and the reconnect gets 401. A caller has a maximum number of open streams. Event ids are opaque, not a sequence every customer shares.
 - **33-B9** Introspection, reflection, schema exploration tools and field suggestions are off in production for an API that is not published for other parties. No control depends on that.
 - **33-B10** Alerts read grpc-status, the GraphQL errors list and per-message WebSocket events, and each service writes those events itself.
 
