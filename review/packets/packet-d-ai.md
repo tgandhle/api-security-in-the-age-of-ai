@@ -348,7 +348,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **24-B2** Keep credentials out of the system prompt entirely, and grep for them.
 - **24-B3** Enumerate the sinks a prompt reaches, and record which are yours and which have redaction before writing.
 - **24-B4** Validate redaction patterns with a check digit where one exists, and test each pattern with a true positive, a false positive and an alternative format.
-- **24-B5** Treat the prompt cache as a data store with retention and access controls.
+- **24-B5** Treat the prompt cache as a data store with retention and access controls. Key any cache of answers on the caller, tenant and role as well as the prompt.
 - **24-B6** Filter the response by role, deny by default.
 - **24-B7** Record the provider's retention and training terms with the date you last checked them.
 
@@ -381,7 +381,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | ctx-03 | Critical | `always` | **Responses are filtered by role before returning** Deny by default. The model repeats what it was given. |
 | ctx-04 | Medium | `llm` | **The sinks a prompt reaches are enumerated** Request, logs, traces, caches, provider. Marked with which are yours and which have redaction before writing. |
 | ctx-05 | High | `always` | **Redaction patterns are validated and tested both ways** With a check digit where one exists, a true positive, a false positive and an alternative format per pattern. |
-| ctx-06 | High | `llm` | **Prompt caching is treated as a data store** A cache that compares prompts stores prompts, with whatever was in them. |
+| ctx-06 | High | `llm` | **Prompt caching is treated as a data store** A cache that compares prompts stores prompts, with whatever was in them. A cache of answers is keyed on the caller, tenant and role as well as the prompt. |
 | ctx-07 | High | `llm` | **Prompt and response logging is deliberate, with a retention period** On for a stated reason rather than because the SDK defaulted to it. |
 | ctx-08 | Medium | `llm` | **Provider retention and training terms are recorded and dated** A contractual fact that changes, not a property of your code. |
 | ctx-09 | Critical | `llm` | **No system prompt is load-bearing for a security decision** OWASP LLM08:2026: hidden context should not be considered a secret or solely relied upon as a security boundary, and privilege separation must not be delegated to the LLM. |
