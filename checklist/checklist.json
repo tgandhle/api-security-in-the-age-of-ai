@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "3f52a0748c61e85f",
+  "data_version": "74d722d7415cabe0",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -1326,7 +1326,7 @@
       "id": "sign-06",
       "severity": "High",
       "title": "Freshness and replay are both bounded",
-      "detail": "created is inside a stated window, expires is enforced when present, and nonce is recorded after verification in a store shared across instances.",
+      "detail": "created is inside a stated window, expires is enforced when present, and nonce is recorded after verification in a store shared across instances, keyed by keyid and nonce.",
       "lesson": "Asymmetric request signing",
       "lesson_path": "topics/asymmetric-request-signing/index.html#reference",
       "applicability": {
