@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "e6c4e3fd74549d19",
+  "data_version": "6ba845c74b11ebda",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -1766,7 +1766,7 @@
       "id": "ctx-06",
       "severity": "High",
       "title": "Prompt caching is treated as a data store",
-      "detail": "A cache that compares prompts stores prompts, with whatever was in them.",
+      "detail": "A cache that compares prompts stores prompts, with whatever was in them. A cache of answers is keyed on the caller, tenant and role as well as the prompt.",
       "lesson": "Data in model context",
       "lesson_path": "topics/data-in-model-context/index.html#reference",
       "applicability": {
