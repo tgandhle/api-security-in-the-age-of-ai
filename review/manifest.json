@@ -1855,8 +1855,9 @@
             "34-B2": "Every operation in the description has a row in an authorization matrix, with two test accounts for each role that owns data and one column with no credentials. Expected results are derived from written rules before the run.",
             "34-B3": "Every operation with a request body gets inputs derived from its schema, one mutation at a time, with valid control cases. A 5xx is a finding. An accepted undeclared property is read back.",
             "34-B4": "The description is compared with what answers on every change, in both directions.",
-            "34-B5": "Each finding records the request, the expected and observed results, the control that failed and how to re-test. Each is kept as an automated test that runs on every change.",
-            "34-B6": "Report \"the cases run were refused\", with the cases. Never report \"no vulnerabilities\".",
+            "34-B5": "Besides the matrix, every read limited to its owner is sent by the owner and then by another caller on the same instance, and the second answer is compared with the one that caller gets on a fresh instance. A difference is a finding.",
+            "34-B6": "Each finding records the request, the expected and observed results, the control that failed and how to re-test. Each is kept as an automated test that runs on every change.",
+            "34-B7": "Report \"the cases run were refused\", with the cases. Never report \"no vulnerabilities\".",
             "34-O1": "Randomly generated inputs in larger numbers. They widen the search for 5xx answers and crashes. Record the seed, and keep them out of shared environments unless the rate is agreed.",
             "34-O2": "A penetration test by people who did not build the API, with the description and the source. It finds what nobody wrote a case for. It samples and does not prove.",
             "34-O3": "A covert test, run without telling the operations staff, to find out whether detection and response work when nobody is expecting it. NIST SP 800-115 section 2.4.2 describes it as performed \"with the full knowledge and permission of upper management\"."

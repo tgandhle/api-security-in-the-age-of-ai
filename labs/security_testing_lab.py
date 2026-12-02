@@ -27,6 +27,8 @@ The target is a small ExampleAir API (a fictional company) in three builds:
   v2  the six fixed, and the description corrected. One business rule is
       still missing: a booking can be refunded more than once.
   v3  v2 with that rule enforced.
+  v4  v3 behind a response cache keyed by method and path, not by caller.
+      Its description is v3's.
 
   Part A  the description, and the functional test suite passing on v1.
   Part B  an authorization matrix generated from the description: every
@@ -41,6 +43,8 @@ The target is a small ExampleAir API (a fictional company) in three builds:
           compared with the description.
   Part E  the same harness on v2, a flaw it cannot find, and v3.
   Part F  every finding as a regression record, replayed on all three builds.
+  Part G  v4, which every test above passes, and the test that finds it: one
+          caller's request, then another caller's, on the same API.
 
 The description is a Python dict shaped like a cut-down OpenAPI 3.2.1
 document: paths, operations, operationId, security requirement objects,
@@ -59,6 +63,8 @@ Deliberate simplifications:
   * The error detail in v1 is a fixed string made up for this lab. A real
     traceback differs between Python versions.
   * A fresh API per test case stands in for resetting a test environment.
+    That is also why Parts B to F cannot see v4: a cache is empty on a
+    fresh API. Part G sends two callers' requests to one API on purpose.
 
 Exit codes: 0 every check matched, 1 at least one did not.
 """
@@ -198,6 +204,7 @@ V1 = Build("v1", ("cancel-without-owner-check", "refund-without-role-check",
                   "receipt-documented-not-built", "refund-twice"))
 V2 = Build("v2", ("refund-twice",))
 V3 = Build("v3", ())
+V4 = Build("v4", ("shared-response-cache",))
 
 # What each identity name resolves to on the server.
 CALLERS = {"cust-a": {"role": "customer", "account": "acct-a"},
@@ -262,6 +269,7 @@ class Api:
                          "seat": "12A", "note": "", "refunded": 0},
             "bkg-2001": {"owner": "acct-b", "status": "confirmed",
                          "seat": "30F", "note": "", "refunded": 0}}
+        self.cache = {}          # v4 only: (method, path) -> stored answer
         both = ("customer", "agent")
         refund_roles = both if build.has("refund-without-role-check") \
             else ("agent",)
@@ -309,8 +317,17 @@ class Api:
         roles, handler, pid = found
         if who["role"] not in roles:
             return self.log("authz_fail", identity, 403, "forbidden")
+        # v4: a 200 for a GET is stored under the method and path alone, and
+        # served to the next caller who asks, before the handler runs.
+        key = (method, path)
+        cached = self.build.has("shared-response-cache") and method == "GET"
+        if cached and key in self.cache:
+            return self.cache[key]
         try:
-            return handler(identity, who, pid, body)
+            answer = handler(identity, who, pid, body)
+            if cached and answer[0] == 200:
+                self.cache[key] = answer
+            return answer
         except Exception as exc:
             if self.build.has("errors-show-detail"):
                 # Fixed text standing in for a traceback.
@@ -782,6 +799,41 @@ def harness(build):
     return found
 
 
+# --- Part G: one caller's request, then another's, on the same API ---
+
+def customers():
+    return [(name, account) for name, role, account in IDENTITIES
+            if role == "customer"]
+
+
+def influence(make, desc):
+    """For every read the description limits to the owner: the answer the
+    other customer gets on a fresh API, and the answer to the same request
+    on an API where the owner has just made it. Every other test in this lab
+    uses a fresh API per case, so it never sees one caller's activity reach
+    another caller's answer. Returns the rows and the findings."""
+    rows, found = [], []
+    for op in operations(desc):
+        if op["method"] != "GET" or "customer" not in op["owned"]:
+            continue
+        for owner_name, owner in customers():
+            for other_name, other in customers():
+                if other == owner:
+                    continue
+                method, path, body = request_for(op, owner)
+                alone = make().call(other_name, method, path, body)[0]
+                api = make()
+                api.call(owner_name, method, path, body)
+                after = api.call(other_name, method, path, body)[0]
+                rows.append({"op": op["id"], "who": other_name,
+                             "owner": owner, "alone": alone, "after": after})
+                finding = "%s: answer depends on another caller's request" \
+                    % op["id"]
+                if after != alone and finding not in found:
+                    found.append(finding)
+    return rows, found
+
+
 # --- Part F: regression records ---
 
 NOTE_121 = "a" * 121
@@ -1014,6 +1066,32 @@ def main():
            [rec["finding"] for rec in REGRESSION]
            == found_b + found_c + found_d
            + ["refundBooking: second refund accepted"])
+
+    # ---------------- Part G -------------------------------------------
+    section("Part G: one caller's request, then another's, on the same API.")
+    record("v4: functional tests passed, of 8", 8, run_functional(maker(V4)))
+    record("v4: security findings from the harness, Parts B to D", [],
+           harness(V4))
+    record("v4: regression records that fail", 0,
+           sum(1 for rec in REGRESSION if replay(maker(V4), rec) == "fail"))
+    rows4, found_g = influence(maker(V4), describe(V4))
+    record("reads limited to the owner, tried by the other customer", 4,
+           len(rows4))
+    pair = [[row["alone"], row["after"]] for row in rows4
+            if row["who"] == "cust-b" and row["owner"] == "acct-a"]
+    record("  cust-b on acct-a's object: alone, then after the owner's read",
+           [[404, 200]], pair[:1])
+    api = maker(V4)()
+    api.call("cust-a", "GET", "/profiles/acct-a")
+    record("  the email cust-b reads from acct-a's profile after that",
+           "a@customer.example",
+           api.call("cust-b", "GET", "/profiles/acct-a")[1].get("email"))
+    record("v4: influence findings",
+           ["getBooking: answer depends on another caller's request",
+            "getProfile: answer depends on another caller's request"],
+           found_g)
+    record("v3: influence findings, the same test without the cache", [],
+           influence(maker(V3), describe(V3))[1])
 
     width = max(len(label) for label, _, _ in RESULTS if label is not None)
     for label, expected, actual in RESULTS:
