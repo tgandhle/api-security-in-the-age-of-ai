@@ -765,7 +765,7 @@
             "11-B1": "There is no standard for the Idempotency-Key header. draft-ietf-httpapi-idempotency-key-header reached revision 07 in October 2025 and expired on 18 April 2026 without becoming an RFC. Treat the header as a convention, document your own semantics, and do not assume another service shares them.",
             "11-B2": "Follow the expired draft's error behaviour, because each code names a distinct case: replay the stored response for a repeat of a completed request, 409 while a request with that key is in progress, 422 when the key arrives with a different payload.",
             "11-B3": "Reserve the key before performing the operation, and store the response against it afterwards.",
-            "11-B4": "Store a fingerprint of the request payload with the key and compare it on every reuse.",
+            "11-B4": "Store a fingerprint of the request payload, including the account it acts on, with the key and compare it on every reuse.",
             "11-B5": "Scope keys per caller and per operation type. Never a single global namespace.",
             "11-B6": "Store and replay the original status and body, including failures. Do not recompute the response.",
             "11-B7": "Keep keys for a documented period, 24 hours by default, and treat it as the outer bound on how late a retry can be recognised.",
