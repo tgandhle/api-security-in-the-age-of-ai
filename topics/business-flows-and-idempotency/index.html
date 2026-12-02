@@ -96,7 +96,7 @@
 <h3>Four details, each one a way to get it wrong</h3>
 <ol class="steps prose">
 <li><strong>Record the key before the work, not after.</strong> Reserve it, do the operation, then store the response against it. Recording on completion leaves a window where two copies of the same request both find nothing and both execute, which is the exact failure the key was added to prevent.</li>
-<li><strong>Bind the key to the request it was issued for.</strong> Store a fingerprint of the payload and compare it. The same key with a different payload is a client bug or an attack, and it must be refused rather than treated as a retry of either request.</li>
+<li><strong>Bind the key to the request it was issued for.</strong> Store a fingerprint of everything the request does, including the account it acts on, and compare it. When the caller is not the account, as with a partner acting for members, a fingerprint of the amount alone makes a credit to a second account look like a retry of the first. The same key with a different payload is a client bug or an attack, and it must be refused rather than treated as a retry of either request.</li>
 <li><strong>Scope the key to the caller.</strong> A global key namespace means one caller can present another caller's key, and the plausible outcomes are that they receive someone else's stored response or that their own operation silently does not happen.</li>
 <li><strong>Decide how long you keep it, and say so.</strong> Keys cannot be kept forever. After they are purged, the same request is a new request, so the retention window is the outer bound on how late a retry can arrive and still be recognised. Publish the number.</li>
 </ol>
@@ -138,6 +138,7 @@
 <li>The same request sent twice applies once, with the second response identical to the first.</li>
 <li>A second copy sent before the first completes is refused, not queued and not executed.</li>
 <li>The same key with a changed payload is refused, and neither version is applied by that request.</li>
+<li>One caller reusing a key for the same amount to a different account is refused, not replayed.</li>
 <li>A key from one caller presented by another is treated as unrelated.</li>
 <li>A failure is replayed as a failure, not retried into a success.</li>
 <li>The retention period is documented and matches the longest retry schedule a client is told to use.</li>
@@ -182,7 +183,7 @@ Part C: the four details that decide whether the key works.
 13. credits applied by both                              2
 14. the same key, a different amount                     422 key reused with a different payload
 15. balance after that attempt                           14200
-16. another caller sends the same key, keys scoped globally 200 replayed: credited 10000
+16. another caller sends the same key, keys scoped globally 422 key reused with a different payload
 17. acct-91's balance after that                         500
 18. the same request, keys scoped per caller             200 credited 10000
 19. acct-91's balance after that                         10500
@@ -196,20 +197,27 @@ Part D: the problem idempotency does not address.
 25. balance                                              5004200
 26. how many of those were duplicate executions          0
 
+Part E: a partner credits two members with one key.
+27. fingerprint of the miles alone, acct-77 then acct-91 ['200 credited 10000', '200 replayed: credited 10000']
+28.   acct-91's balance after that                       500
+29. fingerprint includes the account credited            ['200 credited 10000', '422 key reused with a different payload']
+30.   acct-91's balance after that                       500
+
 all lab checks passed</code></pre>
 <div class="prose">
 <p>Checks 1 to 4 are the honest failure. Nobody attacked anything: a response was lost, a client retried the way clients are supposed to, and a customer has ten thousand miles that were never earned.</p>
 <p>The lab marks a replay with <code>replayed:</code> so you can see it in the output. A real API returns the stored response unchanged, which is what the first test in section 6 asks for.</p>
 <p>Checks 9 to 13 are the same two requests through two implementations, and the difference is one statement. With the key reserved before the work, the second request is refused with 409 and one credit is applied. With the key recorded on completion, both requests look up the key, both find nothing, and both apply. That is the window, and it is narrow enough that it will not show up in testing and wide enough that it will show up in production.</p>
-<p>Checks 16 to 20 are the scoping question with the damage made explicit. Under a global key namespace, <code>acct-91</code> presents a key <code>acct-77</code> already used, receives a response describing a credit that was applied to somebody else's account, and its own credit never happens at all. The API returned 200 and the money went nowhere.</p>
+<p>Checks 16 to 20 are the scoping question with the damage made explicit. Under a global key namespace, <code>acct-91</code> presents a key <code>acct-77</code> already used, and its own credit never happens at all. Because the fingerprint includes the account, check 16 is at least a 422. With a fingerprint of the miles alone it was <code>200 replayed: credited 10000</code>: a response describing a credit applied to somebody else's account, and the money went nowhere.</p>
+<p>Checks 27 to 30 show why the account belongs in the fingerprint even when keys are scoped per caller. A rail partner, <code>partner-rail</code>, credits 10000 miles to <code>acct-77</code> and then to <code>acct-91</code> and reuses one key. Both requests come from the same caller, so they share a slot. With a fingerprint of the miles alone, check 27 shows the second credit answered <code>200 replayed</code>, and check 28 shows <code>acct-91</code> still at 500. With the account in the fingerprint, check 29 refuses it with 422, so the partner learns it reused a key. Check 30 shows the balance is still 500 either way: the fingerprint makes the mistake visible, and only a new key applies the credit.</p>
 <p>Checks 21 to 23 are the retention boundary. The same key replays inside the window and is a brand new operation one second outside it, so the retention period is the real answer to "for how long is a retry safe".</p>
 <p>Part D is the whole reason this module has two halves. Five hundred requests, five hundred distinct keys, not one duplicate execution, and five million miles issued. Every control in Parts B and C worked exactly as designed.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Change <code>KEY_TTL</code> to 60 and rerun. Checks 21 and 22 both flip. An hour is now outside the window, so check 21 is a new credit, and check 22 becomes a replay of it. Decide what retry schedule you would then have to publish to clients.</li>
-<li>Make <code>fingerprint</code> ignore the payload and return a constant. Check 14 flips to a replay, which means a caller can send one key and have any later amount quietly ignored.</li>
-<li>Recompute the response at replay time instead of returning the one the operation produced. In <code>commit</code>, change the <code>response</code> line to <code>response = "credited %d, balance %d" % (miles, self.balances[account])</code>. In <code>begin</code>, change the replay line to <code>return "200 replayed: credited %d, balance %d" % (miles, self.balances[account])</code>. Then add <code>ledger.balances["acct-77"] += 500</code> between the two calls in Part B and watch check 6 disagree with check 5: check 5 prints <code>200 credited 10000, balance 14200</code> and check 6 prints <code>200 replayed: credited 10000, balance 14700</code>. Seven checks fail in all, because every response now carries a balance.</li>
-<li>Add a per-caller daily cap of 100000 miles to the <code>Ledger</code> and rerun. Enforce it in <code>commit</code>, before the balance changes: keep a total of the miles credited to each account on each day, and when a credit would take that total past the cap, store <code>429 daily cap reached</code> against the key as the response and return it without crediting. Count how many of the 26 checks change. The answer should be two: check 24 prints <code>10 credits</code> and check 25 prints <code>104200</code>.</li>
+<li>Make <code>fingerprint</code> ignore the payload and return a constant. Checks 14, 16 and 29 flip to replays, which means a caller can send one key and have any later amount, or any later account, quietly ignored.</li>
+<li>Recompute the response at replay time instead of returning the one the operation produced. In <code>commit</code>, change the <code>response</code> line to <code>response = "credited %d, balance %d" % (miles, self.balances[account])</code>. In <code>begin</code>, change the replay line to <code>return "200 replayed: credited %d, balance %d" % (miles, self.balances[account])</code>. Then add <code>ledger.balances["acct-77"] += 500</code> between the two calls in Part B and watch check 6 disagree with check 5: check 5 prints <code>200 credited 10000, balance 14200</code> and check 6 prints <code>200 replayed: credited 10000, balance 14700</code>. Eight checks fail in all, because every response now carries a balance.</li>
+<li>Add a per-caller daily cap of 100000 miles to the <code>Ledger</code> and rerun. Enforce it in <code>commit</code>, before the balance changes: keep a total of the miles credited to each account on each day, and when a credit would take that total past the cap, store <code>429 daily cap reached</code> against the key as the response and return it without crediting. Count how many of the 30 checks change. The answer should be two: check 24 prints <code>10 credits</code> and check 25 prints <code>104200</code>.</li>
 </ul>
 </div>
 
@@ -244,7 +252,7 @@ all lab checks passed</code></pre>
 </div>
 <fieldset><legend>What does the run print differently?</legend>
 <label><input type="radio" name="flow-x1" value="a"> Check 10 becomes <code>200 credited 10000</code> and check 11 becomes <code>2</code>.</label>
-<label><input type="radio" name="flow-x1" value="b"> Nothing. The key is still reserved before the work, so all 26 checks pass.</label>
+<label><input type="radio" name="flow-x1" value="b"> Nothing. The key is still reserved before the work, so all 30 checks pass.</label>
 <label><input type="radio" name="flow-x1" value="c" data-correct="true"> Check 10 becomes <code>200 replayed: None</code>. Check 11 stays <code>1</code>.</label>
 <label><input type="radio" name="flow-x1" value="d"> The run ends in a traceback, because the reserved entry has no response to replay.</label>
 </fieldset>
@@ -277,8 +285,8 @@ all lab checks passed</code></pre>
 <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
 <details class="exercise-answers"><summary>Every option, and why</summary>
 <ul>
-<li data-option="a">Checks 16 and 17 pass <code>scope_by_caller=False</code>, so they already use the key on its own. The edit gives them the same slot as before, and they still print <code>200 replayed: credited 10000</code> and <code>500</code>.</li>
-<li data-option="b">Correct. Exit 1, two failures: check 18 goes from <code>200 credited 10000</code> to <code>200 replayed: credited 10000</code>, and check 19 goes from <code>10500</code> to <code>500</code>. <code>acct-91</code> sends its own request with a key <code>acct-77</code> has used, is told 200, and receives nothing. The reply is the one stored for somebody else's credit. Check <code>flow-04</code> in the <a href="#reference">Reference</a> layer says a key from another caller is unrelated, and this one function is where that is decided.</li>
+<li data-option="a">Checks 16 and 17 pass <code>scope_by_caller=False</code>, so they already use the key on its own. The edit gives them the same slot as before, and they still print <code>422 key reused with a different payload</code> and <code>500</code>.</li>
+<li data-option="b">Correct. Exit 1, two failures: check 18 goes from <code>200 credited 10000</code> to <code>422 key reused with a different payload</code>, and check 19 goes from <code>10500</code> to <code>500</code>. <code>acct-91</code> sends its own first request and is refused, because the key it picked is one <code>acct-77</code> has already used. The fingerprint includes the account, so the refusal is at least loud. Before it did, this edit printed <code>200 replayed: credited 10000</code>: <code>acct-91</code> was told 200, received nothing, and was handed the reply stored for somebody else's credit. Check <code>flow-04</code> in the <a href="#reference">Reference</a> layer says a key from another caller is unrelated, and this one function is where that is decided.</li>
 <li data-option="c">Check 20 counts <code>acct-91</code>'s credits on a ledger that only ever uses global scoping. It printed <code>0</code> before the edit and prints <code>0</code> after it.</li>
 <li data-option="d">The call behind check 18 does not pass the flag. It relies on the default, <code>scope_by_caller=True</code>, and the edit makes that default mean nothing.</li>
 </ul>
@@ -294,7 +302,7 @@ all lab checks passed</code></pre>
 <label><input type="radio" name="flow-x3" value="a"> Check 22 becomes <code>200 replayed: credited 10000</code>.</label>
 <label><input type="radio" name="flow-x3" value="b"> Check 21 becomes <code>200 credited 10000</code>.</label>
 <label><input type="radio" name="flow-x3" value="c"> Check 23 becomes <code>3</code>.</label>
-<label><input type="radio" name="flow-x3" value="d" data-correct="true"> Nothing. All 26 checks pass.</label>
+<label><input type="radio" name="flow-x3" value="d" data-correct="true"> Nothing. All 30 checks pass.</label>
 </fieldset>
 <button class="button secondary" type="button" data-check-answer>Check answer</button>
 <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
@@ -303,7 +311,7 @@ all lab checks passed</code></pre>
 <li data-option="a">Check 22 arrives at <code>NOW + KEY_TTL + 1</code>, one second past the stored expiry. Both comparisons call that expired, so it still prints <code>200 credited 10000</code>.</li>
 <li data-option="b">Check 21 arrives one hour in, with 23 hours of the window left. Both comparisons call that live, so it still prints <code>200 replayed: credited 10000</code>.</li>
 <li data-option="c">Check 23 counts the first request and the one after the window. Check 21 is still a replay, so the count stays <code>2</code>.</li>
-<li data-option="d">Correct. Exit 0, 37 of 37 lines identical. The lab retries one hour in and one second past the window, and never at the boundary itself. Measured on a request the lab does not make, the same key at exactly <code>NOW + KEY_TTL</code>: as published the ledger answers <code>200 replayed: credited 10000</code> and has applied 1 credit, and with the edit it answers <code>200 credited 10000</code> and has applied 2. Whether 24 hours means up to and including the last second is part of the number you publish. Check <code>flow-06</code> in the <a href="#reference">Reference</a> layer asks for the retention period to match the retry schedule, and no check in this lab would tell you which of the two versions you shipped.</li>
+<li data-option="d">Correct. Exit 0, 43 of 43 lines identical. The lab retries one hour in and one second past the window, and never at the boundary itself. Measured on a request the lab does not make, the same key at exactly <code>NOW + KEY_TTL</code>: as published the ledger answers <code>200 replayed: credited 10000</code> and has applied 1 credit, and with the edit it answers <code>200 credited 10000</code> and has applied 2. Whether 24 hours means up to and including the last second is part of the number you publish. Check <code>flow-06</code> in the <a href="#reference">Reference</a> layer asks for the retention period to match the retry schedule, and no check in this lab would tell you which of the two versions you shipped.</li>
 </ul>
 </details>
 </article>
@@ -311,11 +319,11 @@ all lab checks passed</code></pre>
 <article class="exercise" data-exercise data-exercise-id="flow-x4" data-covers="flow-05">
 <h3>4. The fingerprint is built two different ways</h3>
 <div class="prose">
-<p>In <code>begin</code>, add the account to the payload that gets fingerprinted. Leave <code>commit</code> as it is, so it still fingerprints the miles alone:</p>
+<p>In <code>begin</code>, build the payload that gets fingerprinted from the miles alone. Leave <code>commit</code> as it is, so it still fingerprints the account and the miles:</p>
 </div>
-<pre><code>payload = {"account": account, "miles": miles}</code></pre>
+<pre><code>payload = {"miles": miles}</code></pre>
 <fieldset><legend>Which checks change?</legend>
-<label><input type="radio" name="flow-x4" value="a" data-correct="true"> Checks 6, 16 and 21. Each replay becomes <code>422 key reused with a different payload</code>.</label>
+<label><input type="radio" name="flow-x4" value="a" data-correct="true"> Checks 6 and 21. Each replay becomes <code>422 key reused with a different payload</code>.</label>
 <label><input type="radio" name="flow-x4" value="b"> Check 16 only, because that is the one request from a different account.</label>
 <label><input type="radio" name="flow-x4" value="c"> None. A retry comes from the same account, so the fingerprint is the same both times.</label>
 <label><input type="radio" name="flow-x4" value="d"> Checks 6, 7 and 8. The retry is no longer recognised, so it is applied a second time.</label>
@@ -324,8 +332,8 @@ all lab checks passed</code></pre>
 <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
 <details class="exercise-answers"><summary>Every option, and why</summary>
 <ul>
-<li data-option="a">Correct. Exit 1, three failures: checks 6, 16 and 21 each go from <code>200 replayed: credited 10000</code> to <code>422 key reused with a different payload</code>. Once a request completes, <code>commit</code> stores a fingerprint of the miles alone. Every later <code>begin</code> compares it with a fingerprint that includes the account, and the two can never match. Nothing is credited twice: check 7 still prints <code>1</code> and check 8 still prints <code>14200</code>. But the client whose response was lost never gets it. It is told its honest retry is a different request. Check 10 still prints the 409, because the entry it finds was written by <code>begin</code>, with the same fields. Check <code>flow-05</code> in the <a href="#reference">Reference</a> layer says the stored response is replayed, and here no completed request can ever be replayed.</li>
-<li data-option="b">Check 16 does change, and not because of the account. Checks 6 and 21 retry from <code>acct-77</code>, the account that made the first request, and they are refused the same way.</li>
+<li data-option="a">Correct. Exit 1, two failures: checks 6 and 21 each go from <code>200 replayed: credited 10000</code> to <code>422 key reused with a different payload</code>. Once a request completes, <code>commit</code> stores a fingerprint of the account and the miles. Every later <code>begin</code> compares it with a fingerprint of the miles alone, and the two can never match. Nothing is credited twice: check 7 still prints <code>1</code> and check 8 still prints <code>14200</code>. But the client whose response was lost never gets it. It is told its honest retry is a different request. Check 10 still prints the 409, because the entry it finds was written by <code>begin</code>, with the same fields. Check <code>flow-05</code> in the <a href="#reference">Reference</a> layer says the stored response is replayed, and here no completed request can ever be replayed.</li>
+<li data-option="b">Check 16 already prints <code>422 key reused with a different payload</code>, because the stored fingerprint names <code>acct-77</code>, and it prints the same after the edit. The checks that move are 6 and 21, retries from <code>acct-77</code> itself.</li>
 <li data-option="c">It would be the same if both fingerprints came from <code>begin</code>. The stored one comes from <code>commit</code>, which this edit does not touch.</li>
 <li data-option="d">The retry is refused, not executed. A 422 returns before <code>commit</code> runs, so check 7 still prints <code>1</code> and check 8 still prints <code>14200</code>.</li>
 </ul>
@@ -344,7 +352,7 @@ all lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>There is no standard for the <code>Idempotency-Key</code> header. <code>draft-ietf-httpapi-idempotency-key-header</code> reached revision 07 in October 2025 and expired on 18 April 2026 without becoming an RFC. Treat the header as a convention, document your own semantics, and do not assume another service shares them.</li>
 <li><span class="label base">Baseline</span>Follow the expired draft's error behaviour, because each code names a distinct case: replay the stored response for a repeat of a completed request, 409 while a request with that key is in progress, 422 when the key arrives with a different payload.</li>
 <li><span class="label base">Baseline</span>Reserve the key before performing the operation, and store the response against it afterwards.</li>
-<li><span class="label base">Baseline</span>Store a fingerprint of the request payload with the key and compare it on every reuse.</li>
+<li><span class="label base">Baseline</span>Store a fingerprint of the request payload, including the account it acts on, with the key and compare it on every reuse.</li>
 <li><span class="label base">Baseline</span>Scope keys per caller and per operation type. Never a single global namespace.</li>
 <li><span class="label base">Baseline</span>Store and replay the original status and body, including failures. Do not recompute the response.</li>
 <li><span class="label base">Baseline</span>Keep keys for a documented period, 24 hours by default, and treat it as the outer bound on how late a retry can be recognised.</li>
