@@ -1336,7 +1336,7 @@
             "20-B2": "Test audience validation with a token your own authorization server issued for a different resource, not only with a forged one.",
             "20-B3": "Keep scopes_supported to the minimal set for basic functionality, since the client's documented fallback requests all of it.",
             "20-B4": "Require authorization on any HTTP-transport server, treating the specification's optionality as covering stdio servers only.",
-            "20-B5": "Generate state handles from a secure random source and bind them to the authenticated user.",
+            "20-B5": "Generate state handles from a secure random source and bind them to the authenticated user, keyed by the pair of user ID and handle rather than one joined string.",
             "20-O1": "Bind the MCP server's access tokens to their holder with the mechanisms in module 7 where a stolen bearer token is in the threat model.",
             "20-O2": "Expire state handles as well as binding them, where the workflow has a natural lifetime.",
             "20-O3": "Route the client's OAuth discovery requests through an egress proxy that blocks internal destinations, which the Security Best Practices document suggests for server-side client deployments."

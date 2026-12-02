@@ -52,7 +52,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **20-B2** Test audience validation with a token your own authorization server issued for a different resource, not only with a forged one.
 - **20-B3** Keep scopes_supported to the minimal set for basic functionality, since the client's documented fallback requests all of it.
 - **20-B4** Require authorization on any HTTP-transport server, treating the specification's optionality as covering stdio servers only.
-- **20-B5** Generate state handles from a secure random source and bind them to the authenticated user.
+- **20-B5** Generate state handles from a secure random source and bind them to the authenticated user, keyed by the pair of user ID and handle rather than one joined string.
 
 ### Alternatives (Option)
 
@@ -88,7 +88,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | mcp-01 | High | `mcp` | **The MCP server validates that each token's audience is itself** Tested with a token your own authorization server issued for another resource, because a shared issuer means the signature check cannot tell them apart. |
 | mcp-02 | High | `mcp` | **The inbound token is never forwarded to an upstream API** The server holds its own token for the upstream. The specification states MUST NOT for passing the inbound one through. |
 | mcp-03 | Critical | `mcp` | **An HTTP-transport MCP server requires authorization** This project treats the specification's optionality as covering stdio servers reading credentials from the environment, not an unprotected HTTP endpoint. |
-| mcp-04 | High | `mcp` | **State handles are bound server side to the authenticated user** Possession of a handle must not be treated as authentication. Test that another caller's handle is refused. |
+| mcp-04 | High | `mcp` | **State handles are bound server side to the authenticated user** Possession of a handle must not be treated as authentication. Handles are random, and the user and handle parts of the key cannot run together into another user's key. Test that another caller's handle is refused. |
 | mcp-05 | High | `mcp` | **Clients send the resource parameter with a canonical URI** In both the authorization and token requests, whether or not the authorization server honours it. No fragment, no trailing slash. |
 | mcp-06 | Medium | `oauth` | **The iss parameter is compared as a simple string** Against an issuer recorded before the redirect, with no case folding, port elision, trailing-slash or percent-encoding normalisation applied first. |
 | mcp-07 | High | `mcp` | **scopes_supported is the minimal set, and challenges carry a scope** A challenge with no scope sends a correct client to request the entire published catalogue. |

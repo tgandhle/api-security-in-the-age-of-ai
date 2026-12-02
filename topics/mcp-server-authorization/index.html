@@ -107,7 +107,7 @@
 <li><strong>Send the <code>resource</code> parameter from the client</strong> in both the authorization and token requests, with the canonical URI, whether or not your authorization server honours it yet.</li>
 <li><strong>Challenge with a scope.</strong> Return 401 with <code>resource_metadata</code>, and 403 with <code>error="insufficient_scope"</code> and the scopes the operation needs, all of them in one challenge.</li>
 <li><strong>Keep <code>scopes_supported</code> minimal,</strong> because a client whose challenge carries no scope is documented to fall back to requesting everything in it.</li>
-<li><strong>Bind <a href="../../glossary/index.html#state-handle">state handles</a> to the authenticated user</strong> server side, and generate them with a secure random source rather than a counter.</li>
+<li><strong>Bind <a href="../../glossary/index.html#state-handle">state handles</a> to the authenticated user</strong> server side, and generate them with a secure random source rather than a counter. Keep the user ID and the handle as two parts of the key. The specification's example joins them as <code>&lt;user_id&gt;:&lt;handle&gt;</code>, and if a user ID can contain <code>:</code>, another user plus a crafted handle can produce the same string.</li>
 <li><strong>Validate the <code>iss</code> parameter by simple string comparison,</strong> against an issuer recorded before the redirect, with no normalisation applied first.</li>
 <li><strong>Treat tool descriptions from a server you do not operate as untrusted input,</strong> which is where <a href="../prompt-injection-and-output-handling/index.html">module 22</a> picks up.</li>
 </ol>
@@ -123,7 +123,7 @@
 <tr><td><code>scopes_supported</code></td><td>The minimal set for basic functionality</td><td>Publishing the full catalogue turns the client's documented fallback into a request for everything you have.</td></tr>
 <tr><td>Scope challenges</td><td>All scopes the operation needs, in one challenge</td><td>Challenging one scope at a time forces a round trip per permission and the specification calls that out.</td></tr>
 <tr><td>Client scope accumulation</td><td>Union of previously requested and newly challenged</td><td>Replacing instead of unioning loses a permission the client already had, which the lab shows as a 403 on a tool the first token could call.</td></tr>
-<tr><td>State handles</td><td>Random, bound to the user server side</td><td>A sequential handle is enumerable and an unbound one is an authorization bypass.</td></tr>
+<tr><td>State handles</td><td>Random, bound to the user server side, keyed by the pair of user ID and handle</td><td>A sequential handle is enumerable, and even when bound it tells each user how many handles were minted before theirs. An unbound one is an authorization bypass.</td></tr>
 <tr><td>Client registration</td><td>Client ID Metadata Documents</td><td>Dynamic client registration is deprecated in this revision. Use it only against an authorization server that cannot do the former.</td></tr>
 <tr><td>Fetching discovery URLs a server gave you</td><td>Validated against SSRF</td><td>These are attacker-supplied URLs. <a href="../ssrf-and-unsafe-consumption/index.html">Module 14</a> is the method; the Security Best Practices document points at the same private ranges.</td></tr>
 </tbody></table></div>
@@ -146,6 +146,7 @@
 <li>A 401 and a 403 captured from the running server, showing <code>resource_metadata</code> and a <code>scope</code> parameter.</li>
 <li>A test that a state handle minted for one user is refused for another.</li>
 <li>Evidence that handles come from a secure random source, not a counter.</li>
+<li>A test where a user whose ID is a prefix of another's, such as <code>exampleair</code> and <code>exampleair:41</code>, presents the other user's handle with the rest of that ID in front of it, and is refused.</li>
 <li>A test for each row of the <code>iss</code> validation table, including an issuer differing only by a trailing slash.</li>
 <li><a href="../../glossary/index.html#ssrf">SSRF</a> controls on the client side of OAuth discovery, since those URLs come from the server you are connecting to.</li>
 </ul>
@@ -223,6 +224,14 @@ Part F: scope minimization, and the client's documented fallback.
 46.   whether admin:all is among them                      no
 47.   and among the other one's                            yes
 
+Part G: what the handle key is made of, and what a handle reveals.
+48. key sub:handle, caller exampleair sends 41:&lt;handle&gt;    200 seat-14C
+49. key kept as the pair (sub, handle), same request       404 no such cart for this caller
+50.   the owner, exampleair:41, either way                 ['200 seat-14C', '200 seat-14C']
+51. bound, sequential handles: user-99's first cart        cart-4
+52.   carts other users opened, read from that handle      3
+53. bound, random handles: does the handle count anything  no
+
 all lab checks passed</code></pre>
 <div class="prose">
 <p>Checks 3 and 4 are the module in two lines. The token is refused because its audience names the CRM, and its signature verified, because the same authorization server issued it. Nothing else in that request was wrong.</p>
@@ -232,6 +241,7 @@ all lab checks passed</code></pre>
 <p>Part C is the part most likely to be implemented wrongly, because every instinct in URL handling says to normalise before comparing. Checks 25 to 27 are three issuers that differ from the recorded one only by a trailing slash, a capital letter and an explicit default port. All three are rejections, and the specification lists each of those normalisations as one clients MUST NOT apply.</p>
 <p>Check 34 is the quiet one. A client that responded to the <code>cart:write</code> challenge by asking for <code>cart:write</code> alone now gets a 403 on <code>read_cart</code>, a tool its first token was allowed to call. Nothing failed; it threw away a permission it already held. The union in check 31 is a client-side responsibility and the specification says so.</p>
 <p>Part F is the one that reads as a server bug and is usually filed as a client bug. When a challenge carries no <code>scope</code>, the client's documented behaviour is to request every scope in <code>scopes_supported</code>. Check 43 is a seven-scope token including <code>admin:all</code>, produced by a correct client against a server that published its whole catalogue.</p>
+<p>Checks 48 to 53 are about what the key is made of and what a handle gives away. With the key joined as <code>sub:handle</code>, the user <code>exampleair</code> presents <code>41:</code> followed by the handle that <code>exampleair:41</code> was given, and check 48 shows it reading that cart. Kept as a pair, check 49 refuses the same request, and check 50 shows the owner served either way. Checks 51 and 52 use a bound server with sequential handles: user-99's first cart is <code>cart-4</code>, which tells user-99 that other users opened three. Check 53 shows a random handle carries no count.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Set <code>check_audience=False</code> on the strict server and rerun. One check fails, and it is the only one that was protecting you.</li>
@@ -276,7 +286,7 @@ all lab checks passed</code></pre>
 <label><input type="radio" name="mcp-x1" value="a"> Check 3, the token issued for the API, becomes <code>upstream says: 200 served https://mcp.exampletools.example/mcp for user-41</code>.</label>
 <label><input type="radio" name="mcp-x1" value="b"> Check 1, no token at all, raises, because there are no claims to look in.</label>
 <label><input type="radio" name="mcp-x1" value="c"> Check 9, the token from an unrelated authorization server, is accepted.</label>
-<label><input type="radio" name="mcp-x1" value="d" data-correct="true"> Nothing. All 47 checks pass.</label>
+<label><input type="radio" name="mcp-x1" value="d" data-correct="true"> Nothing. All 53 checks pass.</label>
 </fieldset>
 <button class="button secondary" type="button" data-check-answer>Check answer</button>
 <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
@@ -285,7 +295,7 @@ all lab checks passed</code></pre>
 <li data-option="a">Check 3 still prints <code>401 token audience is 'https://api.examplecrm.example', not this server</code>. That token has an <code>aud</code>, it names the CRM, and the comparison still runs for it.</li>
 <li data-option="b">Check 1 returns the 401 challenge on the first line of <code>call</code>, before any token is verified or any claim is read. The edited line is never reached.</li>
 <li data-option="c">Check 9 still prints <code>401 signature does not verify</code>. That token is refused by <code>verify</code>, which runs before the audience is looked at.</li>
-<li data-option="d">Correct. Exit 0, 63 of 63 lines identical. Every token the lab mints carries an <code>aud</code>, so the new condition is always true and the run cannot show the difference. Measured on a request the lab does not make, a token signed by the shared authorization server with no <code>aud</code> claim at all, calling <code>fetch_customer</code>: as published the server answers <code>401 token audience is None, not this server</code>, and with the edit it answers <code>upstream says: 200 served https://mcp.exampletools.example/mcp for user-41</code>. A token that names no audience has not named this server, and the edit treats it as if it had. Check <code>mcp-01</code> in the <a href="#reference">Reference</a> layer asks that each token's audience is this server, and a missing audience fails that as surely as a wrong one.</li>
+<li data-option="d">Correct. Exit 0, 71 of 71 lines identical. Every token the lab mints carries an <code>aud</code>, so the new condition is always true and the run cannot show the difference. Measured on a request the lab does not make, a token signed by the shared authorization server with no <code>aud</code> claim at all, calling <code>fetch_customer</code>: as published the server answers <code>401 token audience is None, not this server</code>, and with the edit it answers <code>upstream says: 200 served https://mcp.exampletools.example/mcp for user-41</code>. A token that names no audience has not named this server, and the edit treats it as if it had. Check <code>mcp-01</code> in the <a href="#reference">Reference</a> layer asks that each token's audience is this server, and a missing audience fails that as surely as a wrong one.</li>
 </ul>
 </details>
 </article>
@@ -387,7 +397,7 @@ all lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>Test audience validation with a token your own authorization server issued for a different resource, not only with a forged one.</li>
 <li><span class="label base">Baseline</span>Keep <code>scopes_supported</code> to the minimal set for basic functionality, since the client's documented fallback requests all of it.</li>
 <li><span class="label base">Baseline</span>Require authorization on any HTTP-transport server, treating the specification's optionality as covering <code>stdio</code> servers only.</li>
-<li><span class="label base">Baseline</span>Generate state handles from a secure random source and bind them to the authenticated user.</li>
+<li><span class="label base">Baseline</span>Generate state handles from a secure random source and bind them to the authenticated user, keyed by the pair of user ID and handle rather than one joined string.</li>
 <li><span class="label opt">Option</span>Bind the MCP server's access tokens to their holder with the mechanisms in <a href="../sender-constrained-tokens/index.html">module 7</a> where a stolen bearer token is in the threat model.</li>
 <li><span class="label opt">Option</span>Expire state handles as well as binding them, where the workflow has a natural lifetime.</li>
 <li><span class="label opt">Option</span>Route the client's OAuth discovery requests through an egress proxy that blocks internal destinations, which the Security Best Practices document suggests for server-side client deployments.</li>
@@ -399,7 +409,7 @@ all lab checks passed</code></pre>
 <li data-check="mcp-01" data-severity="High"><strong>The MCP server validates that each token's audience is itself</strong> <span>Tested with a token your own authorization server issued for another resource, because a shared issuer means the signature check cannot tell them apart.</span></li>
 <li data-check="mcp-02" data-severity="High"><strong>The inbound token is never forwarded to an upstream API</strong> <span>The server holds its own token for the upstream. The specification states MUST NOT for passing the inbound one through.</span></li>
 <li data-check="mcp-03" data-severity="Critical"><strong>An HTTP-transport MCP server requires authorization</strong> <span>This project treats the specification's optionality as covering stdio servers reading credentials from the environment, not an unprotected HTTP endpoint.</span></li>
-<li data-check="mcp-04" data-severity="High"><strong>State handles are bound server side to the authenticated user</strong> <span>Possession of a handle must not be treated as authentication. Test that another caller's handle is refused.</span></li>
+<li data-check="mcp-04" data-severity="High"><strong>State handles are bound server side to the authenticated user</strong> <span>Possession of a handle must not be treated as authentication. Handles are random, and the user and handle parts of the key cannot run together into another user's key. Test that another caller's handle is refused.</span></li>
 <li data-check="mcp-05" data-severity="High"><strong>Clients send the resource parameter with a canonical URI</strong> <span>In both the authorization and token requests, whether or not the authorization server honours it. No fragment, no trailing slash.</span></li>
 <li data-check="mcp-06" data-severity="Medium"><strong>The iss parameter is compared as a simple string</strong> <span>Against an issuer recorded before the redirect, with no case folding, port elision, trailing-slash or percent-encoding normalisation applied first.</span></li>
 <li data-check="mcp-07" data-severity="High"><strong>scopes_supported is the minimal set, and challenges carry a scope</strong> <span>A challenge with no scope sends a correct client to request the entire published catalogue.</span></li>
