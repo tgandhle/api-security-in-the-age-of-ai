@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "f574ef83486c2baa",
+  "data_version": "8fe61282076fd2a0",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -13,7 +13,7 @@
   "applicability_model_version": "3",
   "counts": {
     "Critical": 69,
-    "High": 170,
+    "High": 171,
     "Medium": 92
   },
   "items": [
@@ -1176,6 +1176,22 @@
           ]
         },
         "reason": "Logging approved against executed parameters needs the approval step for agent-proposed actions, so it needs an agent."
+      }
+    },
+    {
+      "id": "apv-10",
+      "severity": "High",
+      "title": "An approval binds the requester and the session it was given in",
+      "detail": "The executor fills both from the authenticated context, not from the request, and refuses an approval presented for anyone else. Test it by presenting one user's approval as another.",
+      "lesson": "Agent authority and approvals",
+      "lesson_path": "topics/agent-authority-and-approvals/index.html#reference",
+      "applicability": {
+        "condition": {
+          "all_of": [
+            "agent"
+          ]
+        },
+        "reason": "The approvals here are human approvals of actions an agent proposes, so binding one to the requester and session needs an agent."
       }
     },
     {

@@ -10,7 +10,7 @@ Scope: MCP authorization, agent-to-agent, prompt injection and output handling, 
 | 20 | MCP server authorization | 25 | 8 |
 | 21 | Agent-to-agent | 23 | 9 |
 | 22 | Prompt injection and output handling | 30 | 13 |
-| 23 | Agent authority and approvals | 18 | 9 |
+| 23 | Agent authority and approvals | 19 | 10 |
 | 24 | Data in model context | 18 | 9 |
 | 25 | Supply chain, retrieval, and memory | 23 | 9 |
 | 31 | Agent code execution and containment | 32 | 10 |
@@ -281,9 +281,10 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **23-B2** Cover every field that changes the outcome, and prove coverage by changing each field in turn.
 - **23-B3** Derive the approver's summary from the covered fields, so the sentence and the call cannot disagree.
 - **23-B4** Give each approval a nonce, spend it on execution, and refuse a second use.
-- **23-B5** Give each approval a lifetime measured in minutes.
-- **23-B6** Record, for any session-wide approval, how many of an operation's fields it constrains.
-- **23-B7** Log the approved parameters next to the executed parameters for the same action.
+- **23-B5** Cover the requester and the session in every approval, taken from the authenticated context.
+- **23-B6** Give each approval a lifetime measured in minutes.
+- **23-B7** Record, for any session-wide approval, how many of an operation's fields it constrains.
+- **23-B8** Log the approved parameters next to the executed parameters for the same action.
 
 ### Alternatives (Option)
 
@@ -318,6 +319,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | apv-07 | Medium | `agent` | **Session-wide approvals are recorded with the fields they constrain** Zero is a legitimate answer and a legitimate finding. |
 | apv-08 | High | `agent` | **The list of actions requiring approval is written down** Derived from what each action does rather than from how often it happens. |
 | apv-09 | High | `agent` | **Approved and executed parameters are both logged** So an incident can answer whether they were the same without rebuilding the state. |
+| apv-10 | High | `agent` | **An approval binds the requester and the session it was given in** The executor fills both from the authenticated context, not from the request, and refuses an approval presented for anyone else. Test it by presenting one user's approval as another. |
 
 ## Module 24: Data in model context
 

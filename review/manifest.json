@@ -1502,9 +1502,10 @@
             "23-B2": "Cover every field that changes the outcome, and prove coverage by changing each field in turn.",
             "23-B3": "Derive the approver's summary from the covered fields, so the sentence and the call cannot disagree.",
             "23-B4": "Give each approval a nonce, spend it on execution, and refuse a second use.",
-            "23-B5": "Give each approval a lifetime measured in minutes.",
-            "23-B6": "Record, for any session-wide approval, how many of an operation's fields it constrains.",
-            "23-B7": "Log the approved parameters next to the executed parameters for the same action.",
+            "23-B5": "Cover the requester and the session in every approval, taken from the authenticated context.",
+            "23-B6": "Give each approval a lifetime measured in minutes.",
+            "23-B7": "Record, for any session-wide approval, how many of an operation's fields it constrains.",
+            "23-B8": "Log the approved parameters next to the executed parameters for the same action.",
             "23-O1": "Require a second approver for actions above a threshold, accepting that a second approver can be persuaded the same way as the first.",
             "23-O2": "Show the approver a diff against the last similar action, where the risk is a plausible-looking change rather than an implausible one.",
             "23-O3": "Carry the approval to the downstream service as a request signature, where the executing service is not the service that collected the approval."
@@ -1518,7 +1519,8 @@
             "apv-06",
             "apv-07",
             "apv-08",
-            "apv-09"
+            "apv-09",
+            "apv-10"
           ],
           "sources": [
             "https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/",
