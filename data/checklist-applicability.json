@@ -556,6 +556,14 @@
       },
       "reason": "The key set is retrieved in order to verify JWTs."
     },
+    "jwks-09": {
+      "condition": {
+        "all_of": [
+          "jwt"
+        ]
+      },
+      "reason": "Selecting a key set by the issuer a token names is part of verifying a signed JWT."
+    },
     "bind-01": {
       "condition": {
         "all_of": [
