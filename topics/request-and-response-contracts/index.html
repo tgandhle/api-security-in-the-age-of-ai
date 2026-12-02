@@ -100,6 +100,7 @@
 <li><strong>Bound number range and literal length</strong> at the parser or immediately after, since the grammar bounds neither.</li>
 <li><strong>Then validate against the schema</strong>, on the object you now have, for types, required fields, ranges and formats.</li>
 <li><strong>Apply the same discipline to responses.</strong> A response you consume from another service is somebody else's request body arriving at your parser, which is <a href="../ssrf-and-unsafe-consumption/index.html">module 14</a>.</li>
+<li><strong>Treat the numbers in a list response as part of its contract.</strong> A total, a flag that says there is another page, or a cursor to it is computed after the authorization filter, never before, and the page size has a maximum the server enforces whatever the caller asks for. <a href="../object-level-authorization/index.html">Module 9</a> shows a page cut before the filter, and <a href="../supply-chain-retrieval-and-memory/index.html">module 25</a> a total that counts documents the caller cannot read.</li>
 </ol>
 
 <h2>4. Defaults and when to change them</h2>
