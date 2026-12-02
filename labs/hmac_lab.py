@@ -49,6 +49,32 @@ class Verifier:
         return "accept"
 
 
+class PartnerVerifier:
+    """One endpoint for several partners: the key is looked up by keyId, and
+    every partner's nonces go into one store, as a store shared by every
+    instance does. scope_nonces decides what that store is keyed by."""
+
+    def __init__(self, keys, scope_nonces=True):
+        self.keys = keys
+        self.scope_nonces = scope_nonces
+        self.seen_nonces = {}
+
+    def verify(self, key_id, request, signature, now):
+        key = self.keys.get(key_id)
+        if key is None:
+            return "reject: unknown keyId"
+        if abs(now - request["ts"]) > WINDOW_SECONDS:
+            return "reject: outside time window"
+        expected = sign(key, request)
+        if not isinstance(signature, str) or not hmac.compare_digest(signature.encode(), expected.encode()):
+            return "reject: bad signature"
+        slot = (key_id, request["nonce"]) if self.scope_nonces else request["nonce"]
+        if slot in self.seen_nonces:
+            return "reject: replayed nonce"
+        self.seen_nonces[slot] = request["ts"]
+        return "accept"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--key-file", help="read the key from this file instead of generating one")
@@ -101,10 +127,31 @@ def main():
     # Move the nonce check above the signature check, below the time window
     # check, and every verdict stays the same, but attempt 9's forged nonce
     # gets recorded and this count becomes 2. That is the only difference in
-    # the nine verdicts and the count, so the count is checked as well.
+    # the verdicts and the count, so the count is checked as well.
     print()
     print(f"nonces recorded by the shared verifier: {len(shared.seen_nonces)}")
     results.append(("nonces recorded by the shared verifier", "1", str(len(shared.seen_nonces))))
+
+    # Two partners, a key each, and the same nonce. Each partner chooses its
+    # own nonces, so two can match by accident or by design.
+    print()
+    print("Part C: two partners, one nonce store.")
+    rail_key = secrets.token_bytes(32)
+    keys = {"examplehotels": key, "examplerail": rail_key}
+    rail = {**request, "path": "/v2/fares", "body": b'{"fareId":"FR-1180"}'}
+
+    def partner(label, verifier, key_id, req, expected, at=now):
+        actual = verifier.verify(key_id, req, sign(keys[key_id], req), at)
+        results.append((label, expected, actual))
+        print(f"{label:<32} {actual}")
+
+    by_nonce = PartnerVerifier(keys, scope_nonces=False)
+    partner("10. ExampleHotels, nonce only", by_nonce, "examplehotels", request, "accept")
+    partner("11. ExampleRail, same nonce", by_nonce, "examplerail", rail, "reject: replayed nonce", at=now + 5)
+    by_key = PartnerVerifier(keys, scope_nonces=True)
+    partner("12. ExampleHotels, keyId+nonce", by_key, "examplehotels", request, "accept")
+    partner("13. ExampleRail, same nonce", by_key, "examplerail", rail, "accept", at=now + 5)
+    partner("14. ExampleRail replayed", by_key, "examplerail", rail, "reject: replayed nonce", at=now + 10)
 
     # Nothing more is printed when every result is the expected one.
     failures = [r for r in results if r[2] != r[1]]

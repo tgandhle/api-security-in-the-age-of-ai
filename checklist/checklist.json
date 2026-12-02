@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "8fe61282076fd2a0",
+  "data_version": "3f52a0748c61e85f",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -2085,7 +2085,7 @@
       "id": "hmac-03",
       "severity": "High",
       "title": "Timestamps are bounded and nonces are rejected on reuse",
-      "detail": "The nonce is recorded only after the signature verifies. The cache TTL is at least the time window.",
+      "detail": "The nonce is recorded only after the signature verifies. The cache TTL is at least the time window. The cache is keyed by key id and nonce, so one partner's nonce never refuses another's request.",
       "lesson": "HMAC request signing",
       "lesson_path": "topics/hmac-request-signing/index.html#reference",
       "applicability": {
