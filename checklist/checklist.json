@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "0eeebcaa1778ed16",
+  "data_version": "3ff09a3fd27927b6",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -13,7 +13,7 @@
   "applicability_model_version": "3",
   "counts": {
     "Critical": 71,
-    "High": 171,
+    "High": 172,
     "Medium": 92
   },
   "items": [
@@ -2239,6 +2239,22 @@
           ]
         },
         "reason": "The key set is retrieved in order to verify JWTs."
+      }
+    },
+    {
+      "id": "jwks-09",
+      "severity": "High",
+      "title": "Keys are cached and selected per issuer",
+      "detail": "Where more than one issuer is trusted, the kid is looked up only in the key set of the issuer the token names. Test it with a token one issuer signs that names the other.",
+      "lesson": "JWKS, revocation and introspection",
+      "lesson_path": "topics/jwks-and-revocation/index.html#reference",
+      "applicability": {
+        "condition": {
+          "all_of": [
+            "jwt"
+          ]
+        },
+        "reason": "Selecting a key set by the issuer a token names is part of verifying a signed JWT."
       }
     },
     {
