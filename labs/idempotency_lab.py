@@ -10,7 +10,9 @@ committed and the client retried. Part B adds an idempotency key. Part C is
 the four details that decide whether the key works: when it is recorded, what
 happens on reuse with a different payload, whose key it is, and how long it is
 kept. Part D is the different problem underneath, where every request is
-distinct, every one is idempotent, and the business still loses.
+distinct, every one is idempotent, and the business still loses. Part E is a
+partner that credits two members' accounts, and what the fingerprint has to
+cover when the caller is not the account being credited.
 
 Concurrency is explicit rather than threaded, so the interleaving is stated in
 the code and the output is the same on every run.
@@ -58,10 +60,15 @@ class Ledger:
         return (account, key) if scope_by_caller else key
 
     def begin(self, account, miles, key, now=NOW, scope_by_caller=True,
-              record_before=True):
-        """Returns a response to send now, or None meaning carry on."""
-        payload = {"miles": miles}          # what the client sent, not the caller
-        slot = self.slot(account, key, scope_by_caller)
+              record_before=True, caller=None, bind_target=True):
+        """Returns a response to send now, or None meaning carry on.
+
+        account is the account credited. caller is who sent the request, and
+        is the account itself unless a partner sends it on a member's behalf.
+        """
+        # Everything the request does, including whose account it credits.
+        payload = {"account": account, "miles": miles} if bind_target else {"miles": miles}
+        slot = self.slot(caller or account, key, scope_by_caller)
         entry = self.keys.get(slot)
 
         if entry is not None and now > entry["expires"]:
@@ -83,22 +90,27 @@ class Ledger:
                                "response": None, "expires": now + KEY_TTL}
         return None
 
-    def commit(self, account, miles, key, now=NOW, scope_by_caller=True):
+    def commit(self, account, miles, key, now=NOW, scope_by_caller=True,
+               caller=None, bind_target=True):
         self.balances[account] += miles
         self.credits.append((account, miles))
         response = "credited %d" % miles
-        self.keys[self.slot(account, key, scope_by_caller)] = {
-            "state": "done", "fingerprint": fingerprint({"miles": miles}),
+        payload = {"account": account, "miles": miles} if bind_target else {"miles": miles}
+        self.keys[self.slot(caller or account, key, scope_by_caller)] = {
+            "state": "done", "fingerprint": fingerprint(payload),
             "response": response, "expires": now + KEY_TTL}
         return "200 %s" % response
 
     def credit_idempotent(self, account, miles, key, now=NOW,
-                          scope_by_caller=True, record_before=True):
+                          scope_by_caller=True, record_before=True,
+                          caller=None, bind_target=True):
         """The ordinary path: one request, start to finish."""
-        early = self.begin(account, miles, key, now, scope_by_caller, record_before)
+        early = self.begin(account, miles, key, now, scope_by_caller, record_before,
+                           caller, bind_target)
         if early is not None:
             return early
-        return self.commit(account, miles, key, now, scope_by_caller)
+        return self.commit(account, miles, key, now, scope_by_caller, caller,
+                           bind_target)
 
 
 RESULTS = []
@@ -172,7 +184,7 @@ def main():
     ledger.balances["acct-91"] = 500
     ledger.credit_idempotent("acct-77", 10000, "key-d", scope_by_caller=False)
     check("another caller sends the same key, keys scoped globally",
-          "200 replayed: credited 10000",
+          "422 key reused with a different payload",
           ledger.credit_idempotent("acct-91", 10000, "key-d", scope_by_caller=False))
     check("acct-91's balance after that", "500", str(ledger.balances["acct-91"]))
     check("the same request, keys scoped per caller", "200 credited 10000",
@@ -210,6 +222,28 @@ def main():
                      if str(e["response"]).startswith("credited")]
     check("how many of those were duplicate executions", "0",
           str(len(ledger.credits) - len(credited_keys)))
+
+    print()
+    print("Part E: a partner credits two members with one key.")
+
+    def partner_run(bind_target):
+        ledger = Ledger()
+        ledger.balances["acct-91"] = 500
+        first = ledger.credit_idempotent("acct-77", 10000, "key-f",
+                                         caller="partner-rail", bind_target=bind_target)
+        second = ledger.credit_idempotent("acct-91", 10000, "key-f",
+                                          caller="partner-rail", bind_target=bind_target)
+        return [first, second], ledger.balances["acct-91"]
+
+    verdicts, balance = partner_run(False)
+    check("fingerprint of the miles alone, acct-77 then acct-91",
+          "['200 credited 10000', '200 replayed: credited 10000']", str(verdicts))
+    check("  acct-91's balance after that", "500", str(balance))
+    verdicts, balance = partner_run(True)
+    check("fingerprint includes the account credited",
+          "['200 credited 10000', '422 key reused with a different payload']",
+          str(verdicts))
+    check("  acct-91's balance after that", "500", str(balance))
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()
