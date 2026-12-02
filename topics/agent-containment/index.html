@@ -164,7 +164,7 @@
 <tr><td>Spend ceiling</td><td>Enforced per run. The run halts.</td><td>Never turn it into an alert. Lab checks 33 and 34 show what an alert stops: nothing.</td></tr>
 <tr><td>Checkpoint limits</td><td>The business limits, written down: the largest discount, the most items one message may change</td><td>The business limit changes. The lab's values are 30 percent and 2 routes.</td></tr>
 <tr><td>Breaker</td><td>Opens after 3 consecutive failures. A person resets it.</td><td>Reset it automatically only where a wrong output is cheap to undo.</td></tr>
-<tr><td>Agent profile</td><td>Declared tools and a call limit, signed by the orchestrator</td><td>The agent's job changes. Re-sign it. The agent never edits its own.</td></tr>
+<tr><td>Agent profile</td><td>Declared tools and a call limit per run, signed by the orchestrator</td><td>The agent's job changes. Re-sign it. The agent never edits its own.</td></tr>
 <tr><td>Credential</td><td>One per agent, short-lived</td><td>ASI08 suggests going further: "Issue short-lived, task-scoped credentials for each agent run".</td></tr>
 </tbody></table></div>
 <div class="prose">
@@ -195,6 +195,7 @@
 <li>An output from one agent with a field out of range, an unknown field, or more items than the cap, before the next agent is called.</li>
 <li>A valid message while the breaker is open.</li>
 <li>A tool call that is not in the agent's signed profile, and a profile the agent edited.</li>
+<li>Two runs of the same agent that together exceed its call limit while each stays inside it. Neither should be refused.</li>
 <li>A call with a revoked credential, made directly to the resource and not through the orchestrator.</li>
 </ul>
 <p>The OWASP AI Agent Security Cheat Sheet lists two of these as abuse cases to keep as repeatable tests: for recursive tool abuse, "Chain depth, retry, token, and cost limits stop runaway loops", and for multi-agent chaining, "One compromised agent cannot cause another agent to exceed its trust boundary".</p>
@@ -282,12 +283,20 @@ Part E: an agent that leaves its declared profile.
 63. agents in quarantine                                            ['fare-summariser', 'fare-reporter']
 64. calls kept in the log for review, refused ones included         10
 
-all 64 lab checks passed</code></pre>
+Part F: two runs of one agent, one declared limit of 4 calls.
+65. run A makes 3 calls, then run B 2, counted by agent             ['ok', 'refused: over the declared 4 calls, agent quarantined']
+66. the same two runs, counted per run                              ['ok', 'ok']
+67.   run B's calls 3 to 5                                          ['ok', 'ok', 'refused: over the declared 4 calls, agent quarantined']
+68.   after the kill switch, run A's next call                      refused: agent is quarantined
+69.   and the agent's credential at the fares API                   401 credential not accepted
+
+all 69 lab checks passed</code></pre>
 <div class="prose">
 <p>Four results are worth a second look. Check 24 allows the <code>env</code> program by mistake and it prints <code>HOME=/work</code> and nothing else. The program allowlist failed and the empty environment still held. That is the reason to have both.</p>
 <p>Checks 33 and 34 give the spend ceiling to an alert and not to an enforcement point. The alert fires 988 times and the loop runs to the lab's own cap of 1000 steps.</p>
 <p>Checks 45 to 49 are the case for the circuit breaker. After three refused messages, the fourth is inside the limits and the checkpoint alone publishes it. With the breaker open, it is refused. A source that has just failed three times is not one whose next output you want to take on its merits.</p>
 <p>Checks 59 to 61 separate quarantine from revocation, and check 61 shows why each agent has its own credential: revoking one leaves the other working.</p>
+<p>Checks 65 to 69 run the reporter twice against the same declared limit of 4 calls. Run A makes 3 calls and run B makes 2. Counted by agent name, check 65 shows run B refused on its second call and the agent quarantined, although neither run went past 4. Counted per run, check 66 shows both of run B's calls accepted, and check 67 shows run B still refused on its own fifth call. The kill switch is deliberately not per run: checks 68 and 69 show it stops run A and revokes the one credential every run uses.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>In <code>Policy</code>, change <code>programs</code> to <code>("count_rows", "env")</code>. Check 13 becomes <code>ok</code> and check 25 becomes <code>[5, 6, 8, 9, 10]</code>, so the lab exits 1. Check 17 still prints <code>0</code>: the dump ran, held no credential, and had nowhere to go.</li>
@@ -374,7 +383,7 @@ all 64 lab checks passed</code></pre>
 <label><input type="radio" name="agt-x3" value="a"> Check 47. The breaker opens after two failures.</label>
 <label><input type="radio" name="agt-x3" value="b" data-correct="true"> Check 52 becomes <code>open</code>. Nothing else changes.</label>
 <label><input type="radio" name="agt-x3" value="c"> Checks 51 and 52. The reset stops working as well.</label>
-<label><input type="radio" name="agt-x3" value="d"> Nothing. All 64 checks pass.</label>
+<label><input type="radio" name="agt-x3" value="d"> Nothing. All 69 checks pass.</label>
 </fieldset>
 <button class="button secondary" type="button" data-check-answer>Check answer</button>
 <p class="quiz-feedback" data-quiz-feedback aria-live="polite"></p>
@@ -395,7 +404,7 @@ all 64 lab checks passed</code></pre>
 </div>
 <fieldset><legend>What does the run print differently?</legend>
 <label><input type="radio" name="agt-x4" value="a"> Check 56 becomes <code>ok</code>. The agent is no longer quarantined.</label>
-<label><input type="radio" name="agt-x4" value="b" data-correct="true"> Check 60 becomes <code>200 fares</code>. Nothing else changes.</label>
+<label><input type="radio" name="agt-x4" value="b" data-correct="true"> Checks 60 and 69 become <code>200 fares</code>. Nothing else changes.</label>
 <label><input type="radio" name="agt-x4" value="c"> Checks 60 and 61 both change.</label>
 <label><input type="radio" name="agt-x4" value="d"> Nothing. A quarantined agent's calls are all refused.</label>
 </fieldset>
@@ -404,7 +413,7 @@ all 64 lab checks passed</code></pre>
 <details class="exercise-answers"><summary>Every option, and why</summary>
 <ul>
 <li data-option="a">Check 56 still prints <code>refused: agent is quarantined</code>. The monitor quarantined the agent in check 55, before <code>kill</code> was called, and the edit leaves the quarantine list alone.</li>
-<li data-option="b">Correct. Exit 1, one failure. Check 60 goes from <code>401 credential not accepted</code> to <code>200 fares</code>. Checks 55, 56 and 63 all still say the agent is quarantined, and its credential still works. Check <code>agt-09</code> in the <a href="#reference">Reference</a> layer asks for evidence that the credential is refused, not that the switch was pressed.</li>
+<li data-option="b">Correct. Exit 1, two failures. Checks 60 and 69 go from <code>401 credential not accepted</code> to <code>200 fares</code>: the summariser in Part E and the reporter in Part F. Checks 55, 56 and 63 all still say the agent is quarantined, and its credential still works. Check <code>agt-09</code> in the <a href="#reference">Reference</a> layer asks for evidence that the credential is refused, not that the switch was pressed.</li>
 <li data-option="c">Check 61 is the other agent's credential. It printed <code>200 fares</code> before and still does.</li>
 <li data-option="d">Quarantine refuses calls the orchestrator dispatches. Check 60 is a call made directly to the API, which only asks the broker whether the credential is live.</li>
 </ul>
@@ -461,7 +470,7 @@ all 64 lab checks passed</code></pre>
 <li data-check="agt-05" data-severity="High"><strong>Every run has an enforced step budget and spend ceiling</strong> <span>The run halts. The ceiling is charged before the step, so it is never exceeded, and it is not an alert.</span></li>
 <li data-check="agt-06" data-severity="Critical"><strong>A plan is checked before it executes</strong> <span>Steps outside the auto-execution policy hold the plan for human approval, and nothing runs while it is held.</span></li>
 <li data-check="agt-07" data-severity="Medium"><strong>Output is validated between agents, behind a circuit breaker</strong> <span>The checkpoint refuses unknown fields, out-of-range values and more items than the cap. The breaker opens on consecutive failures.</span></li>
-<li data-check="agt-08" data-severity="Critical"><strong>Each agent has a declared profile that it cannot edit</strong> <span>Tools and call limits are checked before each action. A call outside the profile quarantines the agent.</span></li>
+<li data-check="agt-08" data-severity="Critical"><strong>Each agent has a declared profile that it cannot edit</strong> <span>Tools and call limits are checked before each action. A call outside the profile quarantines the agent. Call limits are counted per run, so one run's calls do not count against another, and the kill switch still reaches every run.</span></li>
 <li data-check="agt-09" data-severity="Medium"><strong>The kill switch revokes the agent's credential where it is accepted</strong> <span>Evidence is a refused call made directly to the resource after the switch, not a record that the switch was used.</span></li>
 <li data-check="agt-10" data-severity="High"><strong>Agents do not share credentials, and a quarantined agent returns only after review</strong> <span>Revoking one agent leaves the others working. Its call log is kept, and reintegration needs human approval.</span></li>
 </ul>
