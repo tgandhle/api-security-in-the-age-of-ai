@@ -1548,7 +1548,7 @@
             "24-B2": "Keep credentials out of the system prompt entirely, and grep for them.",
             "24-B3": "Enumerate the sinks a prompt reaches, and record which are yours and which have redaction before writing.",
             "24-B4": "Validate redaction patterns with a check digit where one exists, and test each pattern with a true positive, a false positive and an alternative format.",
-            "24-B5": "Treat the prompt cache as a data store with retention and access controls.",
+            "24-B5": "Treat the prompt cache as a data store with retention and access controls. Key any cache of answers on the caller, tenant and role as well as the prompt.",
             "24-B6": "Filter the response by role, deny by default.",
             "24-B7": "Record the provider's retention and training terms with the date you last checked them.",
             "24-O1": "Tokenize sensitive values before they reach the context, so the model sees a reference and the application resolves it. OWASP LLM02:2025 lists this under \"Tokenization and Redaction\". The 2026 edition has no such heading. Its Tier 2 mitigations list \"Format-preserving encryption for structured identifiers\".",

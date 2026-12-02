@@ -107,7 +107,7 @@
 <li><strong>Enumerate the sinks.</strong> Request, logs, traces, caches, provider. Write down which are yours and which have redaction applied before writing.</li>
 <li><strong>Filter the response by role,</strong> deny-by-default, exactly as in <a href="../property-and-function-authorization/index.html">module 10</a>.</li>
 <li><strong>Decide retention at each sink you control,</strong> and ask the provider what theirs is rather than assuming.</li>
-<li><strong>Keep the prompt cache in scope.</strong> A cache that compares prompts stores prompts.</li>
+<li><strong>Keep the prompt cache in scope.</strong> A cache that compares prompts stores prompts. A cache of answers also needs the right key: an answer filtered for one caller's role, keyed on the prompt alone, is served to the next caller who sends the same prompt. Key it on the caller, tenant and role as well as the prompt.</li>
 </ol>
 
 <h2>4. Defaults and when to change them</h2>
@@ -144,6 +144,7 @@
 <li>What the provider's agreement says about retention and training, with the date you last checked.</li>
 <li>A test that the response filter drops a field the caller's role may not read.</li>
 <li>Whether prompt caching is on, and what it stores.</li>
+<li>A test where two callers with different roles send the same prompt, and the second does not receive the answer filtered for the first.</li>
 </ul>
 </div>
 
@@ -214,6 +215,13 @@ Part E: the same field rules on the way back out.
 43. the model was given the card in the leaky prompt         yes
 44.   and in the allowlisted one                             no
 
+Part F: a response cache, and who the entry was filtered for.
+45. finance asks first, cache keyed on the prompt            ['booking_id', 'card_number']
+46.   support sends the same prompt                          ['booking_id', 'card_number']
+47.   so support now sees the card                           yes
+48. the same two, key includes caller, tenant and role       ['booking_id', 'flight', 'seat']
+49.   entries in the cache                                   2
+
 all lab checks passed</code></pre>
 <div class="prose">
 <p>Checks 3 and 4 are the module in two lines. Four sensitive fields travel to answer a question that needs none of them, and an allowlist of four fields carries zero. Checks 5 and 6 are the same comparison in characters, and a longer prompt is more tokens on a pay-per-token bill.</p>
@@ -221,6 +229,7 @@ all lab checks passed</code></pre>
 <p>Checks 17 to 21 are the pair of errors every redactor makes. The naive one blanks an order number that a support engineer needed, and the Luhn-checked one keeps it while still removing the card. Checks 24 to 26 are the other direction: the same card in groups of four, which the naive pattern does not see at all.</p>
 <p>Check 32 is the one to quote in a design review. Minimising the context removed four copies of the card number. Not reduced, not mitigated: there are now zero places holding it, because it was never put anywhere.</p>
 <p>Checks 43 and 44 close the loop. The response filter is worth having, and it is filtering something the model should never have been given.</p>
+<p>Checks 45 to 49 put a cache in front of the Part E filter. A finance caller asks first and gets the card number, which finance may read. A support caller then sends the same prompt. With the cache keyed on the prompt alone, check 46 shows support served finance's answer, card number included. With the key built from the caller, tenant, role and prompt, check 48 shows support getting its own three fields, and check 49 shows two entries, one per caller.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Add <code>loyalty_tier</code> to <code>NEEDED</code> and rerun. The run exits 1: check 2 prints 5 and check 6 prints 115. Decide whether the task needed it or whether you just wanted it available.</li>
@@ -262,7 +271,7 @@ all lab checks passed</code></pre>
 </div>
 <fieldset><legend>What does the run print differently?</legend>
 <label><input type="radio" name="ctx-x1" value="a"> Check 4, sensitive fields in the allowlisted context, lists at least one field.</label>
-<label><input type="radio" name="ctx-x1" value="b"> Nothing. All 44 checks pass.</label>
+<label><input type="radio" name="ctx-x1" value="b"> Nothing. All 49 checks pass.</label>
 <label><input type="radio" name="ctx-x1" value="c" data-correct="true"> Only check 6, the characters sent, changes. Check 4 still prints <code>[]</code>.</label>
 <label><input type="radio" name="ctx-x1" value="d"> Checks 2 and 6 both change.</label>
 </fieldset>
@@ -366,7 +375,7 @@ all lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>Keep credentials out of the system prompt entirely, and grep for them.</li>
 <li><span class="label base">Baseline</span>Enumerate the sinks a prompt reaches, and record which are yours and which have redaction before writing.</li>
 <li><span class="label base">Baseline</span>Validate redaction patterns with a check digit where one exists, and test each pattern with a true positive, a false positive and an alternative format.</li>
-<li><span class="label base">Baseline</span>Treat the prompt cache as a data store with retention and access controls.</li>
+<li><span class="label base">Baseline</span>Treat the prompt cache as a data store with retention and access controls. Key any cache of answers on the caller, tenant and role as well as the prompt.</li>
 <li><span class="label base">Baseline</span>Filter the response by role, deny by default.</li>
 <li><span class="label base">Baseline</span>Record the provider's retention and training terms with the date you last checked them.</li>
 <li><span class="label opt">Option</span>Tokenize sensitive values before they reach the context, so the model sees a reference and the application resolves it. OWASP LLM02:2025 lists this under "Tokenization and Redaction". The 2026 edition has no such heading. Its Tier 2 mitigations list "Format-preserving encryption for structured identifiers".</li>
@@ -382,7 +391,7 @@ all lab checks passed</code></pre>
 <li data-check="ctx-03" data-severity="Critical"><strong>Responses are filtered by role before returning</strong> <span>Deny by default. The model repeats what it was given.</span></li>
 <li data-check="ctx-04" data-severity="Medium"><strong>The sinks a prompt reaches are enumerated</strong> <span>Request, logs, traces, caches, provider. Marked with which are yours and which have redaction before writing.</span></li>
 <li data-check="ctx-05" data-severity="High"><strong>Redaction patterns are validated and tested both ways</strong> <span>With a check digit where one exists, a true positive, a false positive and an alternative format per pattern.</span></li>
-<li data-check="ctx-06" data-severity="High"><strong>Prompt caching is treated as a data store</strong> <span>A cache that compares prompts stores prompts, with whatever was in them.</span></li>
+<li data-check="ctx-06" data-severity="High"><strong>Prompt caching is treated as a data store</strong> <span>A cache that compares prompts stores prompts, with whatever was in them. A cache of answers is keyed on the caller, tenant and role as well as the prompt.</span></li>
 <li data-check="ctx-07" data-severity="High"><strong>Prompt and response logging is deliberate, with a retention period</strong> <span>On for a stated reason rather than because the SDK defaulted to it.</span></li>
 <li data-check="ctx-08" data-severity="Medium"><strong>Provider retention and training terms are recorded and dated</strong> <span>A contractual fact that changes, not a property of your code.</span></li>
 <li data-check="ctx-09" data-severity="Critical"><strong>No system prompt is load-bearing for a security decision</strong> <span>OWASP LLM08:2026: hidden context should not be considered a secret or solely relied upon as a security boundary, and privilege separation must not be delegated to the LLM.</span></li>
