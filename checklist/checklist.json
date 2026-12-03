@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "2892b93b98d01541",
+  "data_version": "c2cf4b884d0b9f27",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -1422,7 +1422,7 @@
       "id": "authn-06",
       "severity": "High",
       "title": "Changing the sign-in address, password or second factor requires re-authentication",
-      "detail": "A valid session alone is refused, the current password or second factor is checked, the previous address is notified of the change, and a new address takes effect only after it confirms.",
+      "detail": "A valid session alone is refused, the current password or second factor is checked, the previous address is notified of the change, a new address takes effect only after it confirms, and a password reset cancels any change still waiting for confirmation.",
       "lesson": "Attacks on authentication endpoints",
       "lesson_path": "topics/authentication-endpoints/index.html#reference",
       "applicability": {
@@ -3819,7 +3819,7 @@
       "id": "authn-03",
       "severity": "Medium",
       "title": "Login, reset and registration answer the same for known and unknown accounts",
-      "detail": "The status, body, headers and work are the same, and an unknown username reaches the 429 after the same number of failures as a real one.",
+      "detail": "The status, body, headers and work are the same, and an unknown username reaches the 429 after the same number of failures as a real one. Registering an address that already has an account changes nothing about that account.",
       "lesson": "Attacks on authentication endpoints",
       "lesson_path": "topics/authentication-endpoints/index.html#reference",
       "applicability": {
