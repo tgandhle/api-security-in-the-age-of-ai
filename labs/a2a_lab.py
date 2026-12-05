@@ -114,15 +114,25 @@ def verify_card(card, keys):
 
 # ------------------------------------------------ what the card does not say
 
-def origins_agree(card_origin, interface_url):
+def origin(url):
+    """Scheme, host and effective port: what an origin is (RFC 6454)."""
+    parts = urllib.parse.urlsplit(url)
+    scheme = parts.scheme.lower()
+    return (scheme, (parts.hostname or "").lower(),
+            parts.port or {"https": 443, "http": 80}.get(scheme))
+
+
+def origins_agree(card_url, interface_url):
     """Does the card's interface live where the card was served from?
+
+    Compared as origins, so https://host and https://host:443 agree, and
+    http://host or https://host:8443 do not.
 
     This is not a requirement of the A2A specification. It is this course's
     baseline, because a signed card is still only a statement by whoever
     holds the key.
     """
-    host = urllib.parse.urlsplit(interface_url).netloc.lower()
-    return host == card_origin.lower()
+    return origin(card_url) == origin(interface_url)
 
 
 # --------------------------------------------- Part C: a task asking for auth
@@ -197,6 +207,10 @@ def check_webhook(url, allow=None, resolver=resolve):
     if ip.is_private or ip.is_loopback or ip.is_link_local \
             or ip.is_reserved or ip.is_multicast:
         return "refuse: resolves to %s, which is not a public address" % address
+    # The list above is not every non-public range: 100.64.0.0/10 is on none
+    # of them. Accept only what is positively global.
+    if not ip.is_global:
+        return "refuse: resolves to %s, which is not a public address" % address
     return "accept"
 
 
@@ -250,9 +264,13 @@ class Webhook:
         if self.check_token and note.get("token") != self.tokens.get(task_id):
             return "reject: token does not match this task"
         if self.remember:
-            if task_id in self.seen:
+            # One task sends several updates, working then completed, so the
+            # record is of this notification, its signed time and body, not
+            # of the task. A replay is the same notification again.
+            seen_key = (note["timestamp"], hashlib.sha256(note["body"]).hexdigest())
+            if seen_key in self.seen:
                 return "reject: already handled"
-            self.seen.add(task_id)
+            self.seen.add(seen_key)
         return "accept: %s" % task_id
 
 
@@ -350,7 +368,8 @@ def main():
               lookalike["supportedInterfaces"][0]["url"]).netloc)
     check("  does that host match where the card was served from", "yes",
           "yes" if origins_agree(
-              ATTACKER, lookalike["supportedInterfaces"][0]["url"]) else "no")
+              "https://%s/.well-known/agent-card.json" % ATTACKER,
+              lookalike["supportedInterfaces"][0]["url"]) else "no")
     check("  so what is wrong with it is the name, not the origin",
           "ExampleSeating Seat Map Agent on seats.exampleseatlng.example",
           "%s on %s" % (lookalike["name"], ATTACKER))
@@ -362,7 +381,8 @@ def main():
           "partner-2026", kid_or_why(relayed, keys))
     check("  origins agree", "no",
           "yes" if origins_agree(
-              PARTNER, relayed["supportedInterfaces"][0]["url"]) else "no")
+              "https://%s/.well-known/agent-card.json" % PARTNER,
+              relayed["supportedInterfaces"][0]["url"]) else "no")
     check("the scheme the card says it wants", "oauth2",
           card["securitySchemes"]["oauth"]["type"])
     # A card is a claim about the endpoint, not a measurement of it.
@@ -512,6 +532,29 @@ def main():
           "refuse: inside.exampleair.example is not an allowed webhook host",
           check_webhook("https://%s:x@inside.exampleair.example/a2a"
                         % hook_host))
+    check("  the allowed host, resolving to 100.64.0.1",
+          "refuse: resolves to 100.64.0.1, which is not a public address",
+          check_webhook("https://%s/a2a" % hook_host, resolver=lambda host: "100.64.0.1"))
+
+    print()
+    print("Part E again: one task, two updates.")
+    updates = Webhook(hook_key, tokens, created)
+    working = send_notification(json.dumps({"taskId": "task-7781", "state": "working"}).encode(),
+                                hook_key, token)
+    completed = send_notification(body, hook_key, token, timestamp=NOW + 20)
+    check("task-7781 working, then completed 20s later",
+          "['accept: task-7781', 'accept: task-7781']",
+          str([updates.post(working), updates.post(completed, now=NOW + 20)]))
+    check("  the completed update sent again", "reject: already handled",
+          updates.post(completed, now=NOW + 25))
+
+    print()
+    print("Part B again: where the card was served from, compared as an origin.")
+    served = "https://%s/.well-known/agent-card.json" % PARTNER
+    for label, url, expected in [("  interface with :443 written out", "https://%s:443/a2a", "yes"),
+                                 ("  interface over http", "http://%s/a2a", "no"),
+                                 ("  interface on port 8443", "https://%s:8443/a2a", "no")]:
+        check(label, expected, "yes" if origins_agree(served, url % PARTNER) else "no")
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()
