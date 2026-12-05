@@ -49,6 +49,31 @@ class Verifier:
         return "accept"
 
 
+class ExpiringVerifier(Verifier):
+    """A nonce store that forgets, as a store with a time to live does.
+
+    keep_from says where the 5 minutes are counted from: "receipt", when
+    the nonce was recorded, or "timestamp", the request's own signed time.
+    A request stamped 5 minutes ahead of server time stays inside the window
+    for 10 minutes after it arrives, so only "timestamp" keeps its nonce for
+    as long as the request can be accepted."""
+
+    def __init__(self, key, keep_from):
+        super().__init__(key)
+        self.keep_from = keep_from
+        self.received = {}  # nonce -> server time it was recorded
+
+    def verify(self, request, signature, now):
+        for nonce in list(self.seen_nonces):
+            start = self.received[nonce] if self.keep_from == "receipt" else self.seen_nonces[nonce]
+            if now > start + WINDOW_SECONDS:
+                del self.seen_nonces[nonce]
+                del self.received[nonce]
+        verdict = super().verify(request, signature, now)
+        if verdict == "accept":
+            self.received[request["nonce"]] = now
+        return verdict
+
 class PartnerVerifier:
     """One endpoint for several partners: the key is looked up by keyId, and
     every partner's nonces go into one store, as a store shared by every
@@ -152,6 +177,21 @@ def main():
     partner("12. ExampleHotels, keyId+nonce", by_key, "examplehotels", request, "accept")
     partner("13. ExampleRail, same nonce", by_key, "examplerail", rail, "accept", at=now + 5)
     partner("14. ExampleRail replayed", by_key, "examplerail", rail, "reject: replayed nonce", at=now + 10)
+
+    # A store has to forget eventually. Forget too early and a request that
+    # is still inside the window is accepted again.
+    print()
+    print("Part D: how long to keep a nonce. Each store forgets after 5 minutes.")
+    ahead = {**request, "ts": now + WINDOW_SECONDS, "nonce": "e5f6a7b8-9012"}
+    ahead_sig = sign(key, ahead)
+    by_receipt = ExpiringVerifier(key, keep_from="receipt")
+    attempt("15. +5 min, TTL from receipt", ahead, "accept", ahead_sig, verifier=by_receipt)
+    attempt("16.   replayed 6 min later", ahead, "accept", ahead_sig, at=now + 360, verifier=by_receipt)
+    by_stamp = ExpiringVerifier(key, keep_from="timestamp")
+    attempt("17. +5 min, TTL from timestamp", ahead, "accept", ahead_sig, verifier=by_stamp)
+    attempt("18.   replayed 6 min later", ahead, "reject: replayed nonce", ahead_sig, at=now + 360, verifier=by_stamp)
+    attempt("19.   replayed 11 min later", ahead, "reject: outside time window", ahead_sig, at=now + 660,
+            verifier=by_stamp)
 
     # Nothing more is printed when every result is the expected one.
     failures = [r for r in results if r[2] != r[1]]

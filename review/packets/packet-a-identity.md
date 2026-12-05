@@ -85,7 +85,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 
 - **02-B1** Sign method, host, path, query, timestamp, nonce, content type, and the SHA-256 of the raw body, in a documented fixed order.
 - **02-B2** Verify in this order: key lookup, time window, body hash, signature, nonce record. Record the nonce only after the signature verifies.
-- **02-B3** Accept timestamps within 5 minutes of server time. Keep nonces for at least the same period, keyed by keyId and nonce. Keep clocks synchronized.
+- **02-B3** Accept timestamps within 5 minutes of server time. Keep each nonce until its request's timestamp plus 5 minutes, keyed by keyId and nonce: a request stamped 5 minutes ahead is still accepted 10 minutes after it arrives, so 5 minutes from receipt is not enough. Keep clocks synchronized.
 - **02-B4** Store keys in a secrets manager on both sides, versioned. Rotate with a short overlap in which both versions verify, then retire the old one.
 - **02-B5** Ensure proxies and gateways pass signed components through unchanged, or verify at the edge.
 
@@ -116,7 +116,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 |---|---|---|---|
 | hmac-01 | High | `request_signing` | **Signed M2M requests cover method, host, path, query, timestamp, nonce, content type, and the raw body hash** The canonical format is documented, and both parties test against shared examples. |
 | hmac-02 | High | `request_signing` | **The receiver hashes the raw body bytes it received** It never re-serializes parsed JSON, and never trusts a caller-supplied hash. |
-| hmac-03 | High | `request_signing` | **Timestamps are bounded and nonces are rejected on reuse** The nonce is recorded only after the signature verifies. The cache TTL is at least the time window. The cache is keyed by key id and nonce, so one partner's nonce never refuses another's request. |
+| hmac-03 | High | `request_signing` | **Timestamps are bounded and nonces are rejected on reuse** The nonce is recorded only after the signature verifies. Each entry is kept until its request's timestamp plus the window, which can be twice the window after it was recorded. The cache is keyed by key id and nonce, so one partner's nonce never refuses another's request. |
 | hmac-04 | High | `request_signing` | **Signatures are compared in constant time** Use a library function built for this, not string equality. |
 | hmac-05 | High | `request_signing` | **Keys are per partner, at least 32 bytes, and rotated with an overlap** Both sides store keys in a secrets manager. Retired keys are rejected after the overlap ends. |
 | hmac-06 | Medium | `request_signing` | **Intermediaries do not alter signed components** Gateway and proxy behavior is tested with signed requests end to end. |
@@ -411,8 +411,8 @@ Confirm the cited source says this, at the strength stated: must, should or may.
 
 Confirm each is technically sound. These are the project's position, not a source's.
 
-- **07-B1** Record every accepted proof jti for at least the proof time window, in a store shared across every instance serving the endpoint, keyed by the proof key's thumbprint and jti, and record it only after all other checks pass.
-- **07-B2** Accept proofs within 60 seconds of server time in either direction, and document that number as the replay window for anything you fail to record.
+- **07-B1** Record every accepted proof jti and keep it until the proof's iat plus 60 seconds, in a store shared across every instance serving the endpoint, keyed by the proof key's thumbprint and jti, and record it only after all other checks pass.
+- **07-B2** Accept proofs within 60 seconds of server time in either direction, and document that number as the replay window for anything you fail to record. A proof stamped 60 seconds ahead stays acceptable for 120 seconds after it arrives, so 60 seconds of retention counted from receipt is not enough.
 - **07-B3** Terminate mutual TLS where the binding check happens. If a certificate must be forwarded in a header, treat that header as a credential and prove no other path can set it.
 - **07-B4** A bound token presented without its proof or certificate fails. Never fall back to bearer behaviour when the binding material is absent.
 - **07-B5** Keep audience, scope and object-level authorization exactly as they were. Binding answers who is calling, not what they may do.
@@ -446,7 +446,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 |---|---|---|---|
 | bind-01 | High | `sender_constrained_tokens` | **A bound token without its proof or certificate is rejected, never downgraded** No fall back to bearer behaviour when the binding material is missing, including when a proxy strips the client certificate. |
 | bind-02 | High | `sender_constrained_tokens` | **The proof key thumbprint is compared with the token's cnf claim** A valid proof from any other key is rejected. For certificate binding, the certificate comes from the TLS layer, not a header, unless that header is proven unsettable. |
-| bind-03 | High | `sender_constrained_tokens` | **Proof replay is prevented by recording jti across all instances** Recorded only after every other check passes. A shared store, not per-instance memory, keyed by the proof key's thumbprint and jti. Test replay against a second instance. |
+| bind-03 | High | `sender_constrained_tokens` | **Proof replay is prevented by recording jti across all instances** Recorded only after every other check passes, and kept until the proof's iat plus the window, not for the window from receipt. A shared store, not per-instance memory, keyed by the proof key's thumbprint and jti. Test replay against a second instance. |
 | bind-04 | High | `sender_constrained_tokens` | **Proofs are bound to the request and the token** htm, htu and ath are all checked. Test a proof from a different endpoint and a proof paired with a different token. |
 | bind-05 | High | `sender_constrained_tokens` | **The proof time window is short and documented** Stated in seconds, enforced in both directions, and understood as the replay window for anything not recorded. |
 | bind-06 | High | `sender_constrained_tokens` | **Client private keys are stored at least as well as the tokens they replace** Non-exportable or hardware-backed where the platform allows. Binding converts token theft into key theft. |
