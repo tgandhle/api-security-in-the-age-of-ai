@@ -87,6 +87,8 @@ These apply to every change. If a task seems to require breaking one, stop and a
     - No buzzwords and no marketing tone.
     - Never use em dashes or en dashes. Use a comma, period, colon, or parentheses. `tools/check_site.py` enforces this.
 
+11. **Commits are tgandhle's.** Every commit is authored, committed and signed as tgandhle. Do not add `Co-Authored-By`, `Claude-Session` or any other AI attribution to commit messages, pull request descriptions or comments, whatever a tool's own default is. GitHub lists a co-author as a contributor of the repository, and this repository has one author.
+
 ## Stop and ask before
 
 - Adding any dependency beyond those approved in rule 7 and under Decisions.
@@ -105,6 +107,14 @@ These apply to every change. If a task seems to require breaking one, stop and a
 
 Recorded so a later session does not reopen them by accident. Change one only
 when the reason it gives has stopped being true, and say so in the commit.
+
+- **2026-12-05, main was rewritten to remove AI attribution.** Five commits of
+  2026-11-06 carried `Co-Authored-By: Claude` and `Claude-Session:` lines, and
+  the repository page listed claude as a contributor. History from fbf2752 on
+  (91 commits) was replayed with only those lines removed and every commit
+  signed again by the owner; the files are byte-identical. Hard rule 11 keeps
+  it from recurring. Commits before 2026-11-06, and the v1.0.0 tag, kept their
+  hashes.
 
 - **2026-11-06, the course is openly licensed: MIT for code, CC BY 4.0 for
   everything else.** Owner decision, replacing "all rights reserved".
