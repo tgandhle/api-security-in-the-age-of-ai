@@ -13,7 +13,7 @@ Scope: API keys, request signing, OAuth, JWT and JWKS, sender-constrained tokens
 | 4 | OAuth basics | 18 | 8 |
 | 5 | JWT validation | 15 | 8 |
 | 6 | JWKS, revocation and introspection | 22 | 9 |
-| 7 | Sender-constrained tokens: mTLS and DPoP | 15 | 8 |
+| 7 | Sender-constrained tokens: mTLS and DPoP | 16 | 8 |
 | 8 | Workload and agent identity lifecycle | 16 | 8 |
 | 19 | Delegation and token exchange | 22 | 8 |
 | 27 | Attacks on authentication endpoints | 27 | 10 |
@@ -414,8 +414,9 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **07-B1** Record every accepted proof jti and keep it until the proof's iat plus 60 seconds, in a store shared across every instance serving the endpoint, keyed by the proof key's thumbprint and jti, and record it only after all other checks pass.
 - **07-B2** Accept proofs within 60 seconds of server time in either direction, and document that number as the replay window for anything you fail to record. A proof stamped 60 seconds ahead stays acceptable for 120 seconds after it arrives, so 60 seconds of retention counted from receipt is not enough.
 - **07-B3** Terminate mutual TLS where the binding check happens. If a certificate must be forwarded in a header, treat that header as a credential and prove no other path can set it.
-- **07-B4** A bound token presented without its proof or certificate fails. Never fall back to bearer behaviour when the binding material is absent.
-- **07-B5** Keep audience, scope and object-level authorization exactly as they were. Binding answers who is calling, not what they may do.
+- **07-B4** Before the binding checks, verify the proof itself: typ is dpop+jwt, alg is one this server allows, the jwk holds no private key, the signature verifies in the JWS form (for ES256, 64 bytes of r and s), and jti, htm, htu and iat are all present.
+- **07-B5** A bound token presented without its proof or certificate fails. Never fall back to bearer behaviour when the binding material is absent.
+- **07-B6** Keep audience, scope and object-level authorization exactly as they were. Binding answers who is calling, not what they may do.
 
 ### Alternatives (Option)
 
@@ -447,7 +448,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | bind-01 | High | `sender_constrained_tokens` | **A bound token without its proof or certificate is rejected, never downgraded** No fall back to bearer behaviour when the binding material is missing, including when a proxy strips the client certificate. |
 | bind-02 | High | `sender_constrained_tokens` | **The proof key thumbprint is compared with the token's cnf claim** A valid proof from any other key is rejected. For certificate binding, the certificate comes from the TLS layer, not a header, unless that header is proven unsettable. |
 | bind-03 | High | `sender_constrained_tokens` | **Proof replay is prevented by recording jti across all instances** Recorded only after every other check passes, and kept until the proof's iat plus the window, not for the window from receipt. A shared store, not per-instance memory, keyed by the proof key's thumbprint and jti. Test replay against a second instance. |
-| bind-04 | High | `sender_constrained_tokens` | **Proofs are bound to the request and the token** htm, htu and ath are all checked. Test a proof from a different endpoint and a proof paired with a different token. |
+| bind-04 | High | `sender_constrained_tokens` | **Proofs are bound to the request and the token** htm, htu and ath are all checked, htu without its query and fragment. Test a proof from a different endpoint and a proof paired with a different token. |
 | bind-05 | High | `sender_constrained_tokens` | **The proof time window is short and documented** Stated in seconds, enforced in both directions, and understood as the replay window for anything not recorded. |
 | bind-06 | High | `sender_constrained_tokens` | **Client private keys are stored at least as well as the tokens they replace** Non-exportable or hardware-backed where the platform allows. Binding converts token theft into key theft. |
 | bind-07 | Critical | `sender_constrained_tokens` | **Binding has not displaced any existing check** Audience, scope, expiry, issuer and object-level authorization are all still enforced on bound tokens. |

@@ -9,7 +9,10 @@ holds, at the application layer, with DPoP. Part C binds it to a client
 certificate, at the transport layer, with mutual TLS. Part D is the honest
 limit: neither one helps once the attacker has the key as well, and neither
 one notices a withdrawn grant. Part E is two clients sharing one jti store,
-keyed by jti alone and then by key thumbprint and jti.
+keyed by jti alone and then by key thumbprint and jti. Part F is the proof
+format itself: an ES256 signature in a JWS is r and s, 32 bytes each, not the
+DER form the cryptography package produces, and the checks RFC 9449 section
+4.3 lists beyond the signature.
 
 The TLS layer is simulated. A real resource server takes the client
 certificate from its TLS implementation, as RFC 8705 section 3 requires;
@@ -30,11 +33,14 @@ import hashlib
 import json
 import secrets
 import sys
+import urllib.parse
 
 try:
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+    from cryptography.hazmat.primitives.asymmetric.utils import (
+        decode_dss_signature, encode_dss_signature)
     from cryptography.x509.oid import NameOID
 except ImportError:
     print("This lab needs the cryptography package, because Python has no")
@@ -122,16 +128,47 @@ def issue(signing_key, confirmation=None):
                   lambda body: signing_key.sign(body, padding.PKCS1v15(), hashes.SHA256()))
 
 
-def make_proof(key, method, url, token=None, jti=None, iat=NOW, typ="dpop+jwt", bind_ath=True):
+def es256(key, body):
+    """RFC 7518 section 3.4: an ES256 JWS signature is R then S, 32 bytes each.
+    The cryptography package returns DER, so convert it."""
+    r, s = decode_dss_signature(key.sign(body, ec.ECDSA(hashes.SHA256())))
+    return r.to_bytes(32, "big") + s.to_bytes(32, "big")
+
+
+def es256_verify(public_key, signature, body):
+    """The reverse: 64 bytes of R and S, back to DER for the cryptography package.
+    Anything that is not exactly 64 bytes is not an ES256 JWS signature."""
+    if len(signature) != 64:
+        raise ValueError("not an ES256 JWS signature")
+    der = encode_dss_signature(int.from_bytes(signature[:32], "big"),
+                               int.from_bytes(signature[32:], "big"))
+    public_key.verify(der, body, ec.ECDSA(hashes.SHA256()))
+
+
+def make_proof(key, method, url, token=None, jti=None, iat=NOW, typ="dpop+jwt", bind_ath=True,
+               alg="ES256", omit=(), private_jwk=False, der=False):
     # RFC 9449 section 4.2: at least 96 bits of pseudorandom data, so no other
     # proof will carry the same jti. token_urlsafe(12) is 96 bits.
     if jti is None:
         jti = secrets.token_urlsafe(12)
-    header = {"alg": "ES256", "typ": typ, "jwk": ec_jwk(key.public_key())}
+    jwk = ec_jwk(key.public_key())
+    if private_jwk:
+        jwk["d"] = b64(key.private_numbers().private_value.to_bytes(32, "big"))
+    header = {"alg": alg, "typ": typ, "jwk": jwk}
     payload = {"jti": jti, "htm": method, "htu": url, "iat": iat}
     if token is not None and bind_ath:
         payload["ath"] = ath(token)
-    return encode(header, payload, lambda body: key.sign(body, ec.ECDSA(hashes.SHA256())))
+    for claim in omit:
+        payload.pop(claim)
+    if der:     # the DER form this lab signed with before; no other JWS library accepts it
+        return encode(header, payload, lambda body: key.sign(body, ec.ECDSA(hashes.SHA256())))
+    return encode(header, payload, lambda body: es256(key, body))
+
+
+def without_query(url):
+    """RFC 9449 section 4.3: htu is compared ignoring query and fragment."""
+    parts = urllib.parse.urlsplit(url)
+    return (parts.scheme.lower(), parts.netloc.lower(), parts.path)
 
 
 class ResourceServer:
@@ -186,22 +223,29 @@ class ResourceServer:
         header = header_of(proof)
         if header.get("typ") != "dpop+jwt":
             return "reject: proof typ not dpop+jwt"
+        # This server accepts one algorithm. Taking alg from the proof and
+        # trusting it is the algorithm confusion of module 5.
+        if header.get("alg") != "ES256":
+            return "reject: proof alg not ES256"
         jwk = header.get("jwk") or {}
+        if "d" in jwk:      # section 4.3: the jwk must not contain a private key
+            return "reject: proof jwk holds a private key"
         head, body, signature = proof.split(".")
         try:
             numbers = ec.EllipticCurvePublicNumbers(
                 int.from_bytes(unb64(jwk["x"]), "big"),
                 int.from_bytes(unb64(jwk["y"]), "big"), ec.SECP256R1())
-            numbers.public_key().verify(unb64(signature), (head + "." + body).encode("ascii"),
-                                        ec.ECDSA(hashes.SHA256()))
+            es256_verify(numbers.public_key(), unb64(signature), (head + "." + body).encode("ascii"))
         except Exception:
             return "reject: proof signature check failed"
         if jkt(jwk) != confirmation["jkt"]:
             return "reject: proof key not bound to token"
         claims = claims_of(proof)
+        if any(name not in claims for name in ("jti", "htm", "htu", "iat")):
+            return "reject: proof claim missing"
         if claims.get("htm") != method:
             return "reject: htm mismatch"
-        if claims.get("htu") != url:
+        if without_query(claims["htu"]) != without_query(url):
             return "reject: htu mismatch"
         if abs(NOW - claims.get("iat", 0)) > self.proof_window:
             return "reject: proof outside the window"
@@ -317,6 +361,23 @@ def main():
     check("the same two, keyed by jkt and jti", "['accept', 'accept']", str(by_key))
     check("  the second client's proof sent again", "reject: proof jti already used",
           scoped.call(rail_token, proof=rail))
+
+    print()
+    print("Part F: the proof format, and the checks beyond the signature.")
+
+    fresh = lambda **kw: make_proof(client_key, "GET", TARGET, dpop_token, **kw)
+    check("signature length in bytes, r then s", "64",
+          str(len(unb64(fresh().split(".")[2]))))
+    check("a proof signed in DER, as before", "reject: proof signature check failed",
+          server.call(dpop_token, proof=fresh(der=True)))
+    check("header alg says RS256", "reject: proof alg not ES256",
+          server.call(dpop_token, proof=fresh(alg="RS256")))
+    check("jwk carries the private key d", "reject: proof jwk holds a private key",
+          server.call(dpop_token, proof=fresh(private_jwk=True)))
+    check("no jti in the proof", "reject: proof claim missing",
+          server.call(dpop_token, proof=fresh(omit=("jti",))))
+    check("request has ?currency=EUR, htu has none", "accept",
+          server.call(dpop_token, url=TARGET + "?currency=EUR", proof=fresh()))
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()

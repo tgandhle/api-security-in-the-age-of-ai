@@ -270,8 +270,9 @@
             "07-B1": "Record every accepted proof jti and keep it until the proof's iat plus 60 seconds, in a store shared across every instance serving the endpoint, keyed by the proof key's thumbprint and jti, and record it only after all other checks pass.",
             "07-B2": "Accept proofs within 60 seconds of server time in either direction, and document that number as the replay window for anything you fail to record. A proof stamped 60 seconds ahead stays acceptable for 120 seconds after it arrives, so 60 seconds of retention counted from receipt is not enough.",
             "07-B3": "Terminate mutual TLS where the binding check happens. If a certificate must be forwarded in a header, treat that header as a credential and prove no other path can set it.",
-            "07-B4": "A bound token presented without its proof or certificate fails. Never fall back to bearer behaviour when the binding material is absent.",
-            "07-B5": "Keep audience, scope and object-level authorization exactly as they were. Binding answers who is calling, not what they may do.",
+            "07-B4": "Before the binding checks, verify the proof itself: typ is dpop+jwt, alg is one this server allows, the jwk holds no private key, the signature verifies in the JWS form (for ES256, 64 bytes of r and s), and jti, htm, htu and iat are all present.",
+            "07-B5": "A bound token presented without its proof or certificate fails. Never fall back to bearer behaviour when the binding material is absent.",
+            "07-B6": "Keep audience, scope and object-level authorization exactly as they were. Binding answers who is calling, not what they may do.",
             "07-O1": "Use a DPoP nonce supplied by the server where you need to constrain proof creation time more tightly than a clock window allows. RFC 9449 defines the mechanism.",
             "07-O2": "Store the client private key in a hardware-backed or non-exportable keystore, which is what converts binding from a token-theft control into a meaningful one."
           },
