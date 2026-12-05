@@ -131,7 +131,7 @@ bb4cc23e...b7a85c78        SHA-256 of the raw body bytes</code></pre>
 <tr><td>Algorithm</td><td>HMAC-SHA256</td><td>Your platform or a partner standard mandates another approved hash.</td></tr>
 <tr><td>Key</td><td>32 random bytes per partner, from a secrets manager</td><td>Never shorter. RFC 2104 section 3 strongly discourages keys shorter than the hash output.</td></tr>
 <tr><td>Time window</td><td>5 minutes either side of server time</td><td>Tighten if clocks are well synchronized and replay is costly. Widen only with a matching nonce TTL.</td></tr>
-<tr><td>Nonce storage</td><td>Shared store, entries expire after the window</td><td>Skip only if every operation is idempotent by design.</td></tr>
+<tr><td>Nonce storage</td><td>Shared store; each entry is kept until its request's timestamp plus the window</td><td>Skip only if every operation is idempotent by design.</td></tr>
 <tr><td>Format</td><td>A documented format both sides test against</td><td>Prefer RFC 9421 over a custom header when starting fresh. It defines an HMAC-SHA256 option (section 3.3.3) and the canonicalization rules for you.</td></tr>
 <tr><td>Symmetric or asymmetric</td><td>HMAC between two parties who both run their systems well</td><td>Switch to asymmetric signatures if the receiver must not be able to forge, there are many receivers, or you need proof of origin in a dispute.</td></tr>
 </tbody></table></div>
@@ -184,9 +184,17 @@ Part C: two partners, one nonce store.
 11. ExampleRail, same nonce      reject: replayed nonce
 12. ExampleHotels, keyId+nonce   accept
 13. ExampleRail, same nonce      accept
-14. ExampleRail replayed         reject: replayed nonce</code></pre>
+14. ExampleRail replayed         reject: replayed nonce
+
+Part D: how long to keep a nonce. Each store forgets after 5 minutes.
+15. +5 min, TTL from receipt     accept
+16.   replayed 6 min later       accept
+17. +5 min, TTL from timestamp   accept
+18.   replayed 6 min later       reject: replayed nonce
+19.   replayed 11 min later      reject: outside time window</code></pre>
 <div class="prose">
 <p>Part C is one endpoint for two partners, ExampleHotels and ExampleRail, each with its own key, both sending the nonce <code>a1b2c3d4-5678</code>. With the nonce store keyed by the nonce alone, line 11 refuses ExampleRail's correctly signed request as a replay of a request it never sent. Keyed by <code>keyId</code> and nonce, line 13 accepts it, and line 14 still refuses ExampleRail's own replay.</p>
+<p>Part D is how long a nonce has to be kept. A store has to forget eventually, and both stores here forget after 5 minutes; they differ in where they count from. The request is stamped 5 minutes ahead of server time, which the window allows, so it stays acceptable until 10 minutes after it arrives. Counted from receipt, its nonce is gone after 5, and line 16 accepts the same request again 6 minutes later. Counted from the request's own timestamp, line 18 refuses that replay, and by line 19 the timestamp has left the window, so the nonce is no longer needed.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>In <code>Verifier.verify</code>, move the nonce check and the line that records the nonce above the signature check but below the time window check, then run it again. Every verdict stays the same. The count does not: attempt 9 is forged, and it is now recorded, so the count becomes 2. The lab reports that one mismatch and exits 1. An attacker who cannot sign can still fill the cache.</li>
@@ -281,7 +289,7 @@ body_hash = hashlib.sha256(body).hexdigest()</code></pre>
 <ul>
 <li data-option="a">Line 7 still rejects as a replayed nonce. Attempt 6 records that nonce under either order, so the exact replay is caught either way.</li>
 <li data-option="b">Line 9 still rejects with a bad signature. Checking the nonce earlier does not make a forged signature verify.</li>
-<li data-option="c">Correct, and it is the uncomfortable answer: all fourteen verdicts are identical, so the verdicts give no sign that anything is wrong. The only difference is that attempt 9 is recorded before its signature is rejected, so the count goes from 1 to 2. That count is the one mismatch the lab reports. An attacker who cannot sign can still fill the cache. Check <code>hmac-03</code> in the <a href="#reference">Reference</a> layer is written in that order for this reason.</li>
+<li data-option="c">Correct, and it is the uncomfortable answer: all nineteen verdicts are identical, so the verdicts give no sign that anything is wrong. The only difference is that attempt 9 is recorded before its signature is rejected, so the count goes from 1 to 2. That count is the one mismatch the lab reports. An attacker who cannot sign can still fill the cache. Check <code>hmac-03</code> in the <a href="#reference">Reference</a> layer is written in that order for this reason.</li>
 <li data-option="d">Line 8 still rejects on the time window, which is tested before either the nonce or the signature and is not moved by this edit.</li>
 </ul>
 </details>
@@ -298,7 +306,7 @@ body_hash = hashlib.sha256(body).hexdigest()</code></pre>
 <li><span class="label std">Standard</span>Compare signatures with a constant-time function. The Python 3.14 documentation for the <code>hmac</code> module recommends <code>hmac.compare_digest</code> instead of <code>==</code> when verifying a digest, "to reduce the vulnerability to timing attacks". RFC 2104, FIPS 198-1 and RFC 9421 say nothing about comparison timing.</li>
 <li><span class="label base">Baseline</span>Sign method, host, path, query, timestamp, nonce, content type, and the SHA-256 of the raw body, in a documented fixed order.</li>
 <li><span class="label base">Baseline</span>Verify in this order: key lookup, time window, body hash, signature, nonce record. Record the nonce only after the signature verifies.</li>
-<li><span class="label base">Baseline</span>Accept timestamps within 5 minutes of server time. Keep nonces for at least the same period, keyed by <code>keyId</code> and nonce. Keep clocks synchronized.</li>
+<li><span class="label base">Baseline</span>Accept timestamps within 5 minutes of server time. Keep each nonce until its request's timestamp plus 5 minutes, keyed by <code>keyId</code> and nonce: a request stamped 5 minutes ahead is still accepted 10 minutes after it arrives, so 5 minutes from receipt is not enough. Keep clocks synchronized.</li>
 <li><span class="label base">Baseline</span>Store keys in a secrets manager on both sides, versioned. Rotate with a short overlap in which both versions verify, then retire the old one.</li>
 <li><span class="label base">Baseline</span>Ensure proxies and gateways pass signed components through unchanged, or verify at the edge.</li>
 <li><span class="label opt">Option</span>Use RFC 9421 HTTP Message Signatures, with the <code>content-digest</code> field from RFC 9530, instead of a custom format.</li>
@@ -310,7 +318,7 @@ body_hash = hashlib.sha256(body).hexdigest()</code></pre>
 <ul class="checks">
 <li data-check="hmac-01" data-severity="High"><strong>Signed M2M requests cover method, host, path, query, timestamp, nonce, content type, and the raw body hash</strong> <span>The canonical format is documented, and both parties test against shared examples.</span></li>
 <li data-check="hmac-02" data-severity="High"><strong>The receiver hashes the raw body bytes it received</strong> <span>It never re-serializes parsed JSON, and never trusts a caller-supplied hash.</span></li>
-<li data-check="hmac-03" data-severity="High"><strong>Timestamps are bounded and nonces are rejected on reuse</strong> <span>The nonce is recorded only after the signature verifies. The cache TTL is at least the time window. The cache is keyed by key id and nonce, so one partner's nonce never refuses another's request.</span></li>
+<li data-check="hmac-03" data-severity="High"><strong>Timestamps are bounded and nonces are rejected on reuse</strong> <span>The nonce is recorded only after the signature verifies. Each entry is kept until its request's timestamp plus the window, which can be twice the window after it was recorded. The cache is keyed by key id and nonce, so one partner's nonce never refuses another's request.</span></li>
 <li data-check="hmac-04" data-severity="High"><strong>Signatures are compared in constant time</strong> <span>Use a library function built for this, not string equality.</span></li>
 <li data-check="hmac-05" data-severity="High"><strong>Keys are per partner, at least 32 bytes, and rotated with an overlap</strong> <span>Both sides store keys in a secrets manager. Retired keys are rejected after the overlap ends.</span></li>
 <li data-check="hmac-06" data-severity="Medium"><strong>Intermediaries do not alter signed components</strong> <span>Gateway and proxy behavior is tested with signed requests end to end.</span></li>
