@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "c2cf4b884d0b9f27",
+  "data_version": "6f1f0d9849d3b75a",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -2897,7 +2897,7 @@
       "id": "inj-11",
       "severity": "High",
       "title": "Rendered model output cannot load images from unlisted hosts",
-      "detail": "The reader's browser fetches an image URL by itself, so a URL the model was talked into writing carries data out. Images load from listed hosts only, other image URLs show as text, and raw HTML is escaped.",
+      "detail": "The reader's browser fetches an image URL by itself, so a URL the model was talked into writing carries data out. Images load from listed hosts only, other image URLs show as text, raw HTML is escaped, and the alt text and URL are encoded for the attribute, so a quote cannot add a second src.",
       "lesson": "Prompt injection and output handling",
       "lesson_path": "topics/prompt-injection-and-output-handling/index.html#reference",
       "applicability": {

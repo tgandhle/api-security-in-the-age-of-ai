@@ -1457,7 +1457,7 @@
             "22-B3": "Fence untrusted content with a delimiter containing a per-request nonce, and keep a provenance map, so the untrusted bytes remain identifiable after assembly.",
             "22-B4": "Dispatch tools from a deny-by-default table keyed on the exact name, then check the role, then the argument names, then the values.",
             "22-B5": "Keep every tool credential in the application. A model that holds a token makes the table advisory.",
-            "22-B6": "Render model output so that images load only from listed hosts and other image URLs show as text, and escape raw HTML before rendering.",
+            "22-B6": "Render model output so that images load only from listed hosts and other image URLs show as text, escape raw HTML before rendering, and encode the alt text and URL for the attribute they go into.",
             "22-B7": "Choose the encoding at the sink, every time, and never route model output through a single sanitize function.",
             "22-B8": "Keep the agent's scope to the narrowest the task needs, because that is the only control that bounds an injection you did not detect.",
             "22-B9": "Log the provenance alongside the action, so an incident can ask which document was being read when a call was proposed.",
