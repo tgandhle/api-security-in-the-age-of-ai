@@ -209,7 +209,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **22-B3** Fence untrusted content with a delimiter containing a per-request nonce, and keep a provenance map, so the untrusted bytes remain identifiable after assembly.
 - **22-B4** Dispatch tools from a deny-by-default table keyed on the exact name, then check the role, then the argument names, then the values.
 - **22-B5** Keep every tool credential in the application. A model that holds a token makes the table advisory.
-- **22-B6** Render model output so that images load only from listed hosts and other image URLs show as text, and escape raw HTML before rendering.
+- **22-B6** Render model output so that images load only from listed hosts and other image URLs show as text, escape raw HTML before rendering, and encode the alt text and URL for the attribute they go into.
 - **22-B7** Choose the encoding at the sink, every time, and never route model output through a single sanitize function.
 - **22-B8** Keep the agent's scope to the narrowest the task needs, because that is the only control that bounds an injection you did not detect.
 - **22-B9** Log the provenance alongside the action, so an incident can ask which document was being read when a call was proposed.
@@ -252,7 +252,7 @@ Review the title and detail for technical correctness. Severity and the applicab
 | inj-08 | Critical | `agent` | **Privileged operations require human approval** With the list of which operations written down, and the approval bound to the parameters that will execute. |
 | inj-09 | High | `agent` | **Provenance is logged with the action** So an incident can ask which retrieved document was in the prompt when the call was proposed. |
 | inj-10 | Medium | `llm` | **No input filter is reported as coverage** If one exists, the review records the phrasings it covers and that the list is not coverage. |
-| inj-11 | High | `llm` | **Rendered model output cannot load images from unlisted hosts** The reader's browser fetches an image URL by itself, so a URL the model was talked into writing carries data out. Images load from listed hosts only, other image URLs show as text, and raw HTML is escaped. |
+| inj-11 | High | `llm` | **Rendered model output cannot load images from unlisted hosts** The reader's browser fetches an image URL by itself, so a URL the model was talked into writing carries data out. Images load from listed hosts only, other image URLs show as text, raw HTML is escaped, and the alt text and URL are encoded for the attribute, so a quote cannot add a second src. |
 | inj-12 | High | `(agent OR mcp)` | **Approved tool definitions are pinned, and a changed one is refused until reviewed again** Pin a hash of the whole definition, parameter descriptions included, so an instruction added after approval does not reach the model. |
 | inj-13 | High | `(agent OR mcp)` | **Tools from several servers are registered under an identifier the client assigns** Tool names are only unique within one server. Keyed by bare name, or by the name a server reports for itself, a call meant for one server can reach another. |
 
