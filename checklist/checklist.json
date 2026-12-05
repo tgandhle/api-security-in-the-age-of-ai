@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "775e86c2cdc71e20",
+  "data_version": "f5f69f7e66902da1",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -2117,7 +2117,7 @@
       "id": "hmac-03",
       "severity": "High",
       "title": "Timestamps are bounded and nonces are rejected on reuse",
-      "detail": "The nonce is recorded only after the signature verifies. The cache TTL is at least the time window. The cache is keyed by key id and nonce, so one partner's nonce never refuses another's request.",
+      "detail": "The nonce is recorded only after the signature verifies. Each entry is kept until its request's timestamp plus the window, which can be twice the window after it was recorded. The cache is keyed by key id and nonce, so one partner's nonce never refuses another's request.",
       "lesson": "HMAC request signing",
       "lesson_path": "topics/hmac-request-signing/index.html#reference",
       "applicability": {
@@ -3331,7 +3331,7 @@
       "id": "bind-03",
       "severity": "High",
       "title": "Proof replay is prevented by recording jti across all instances",
-      "detail": "Recorded only after every other check passes. A shared store, not per-instance memory, keyed by the proof key's thumbprint and jti. Test replay against a second instance.",
+      "detail": "Recorded only after every other check passes, and kept until the proof's iat plus the window, not for the window from receipt. A shared store, not per-instance memory, keyed by the proof key's thumbprint and jti. Test replay against a second instance.",
       "lesson": "Sender-constrained tokens",
       "lesson_path": "topics/sender-constrained-tokens/index.html#reference",
       "applicability": {
