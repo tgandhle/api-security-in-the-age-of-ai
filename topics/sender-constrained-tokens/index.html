@@ -189,11 +189,20 @@ Part E: two clients, one jti store.
 18. the same two, keyed by jkt and jti       ['accept', 'accept']
 19.   the second client's proof sent again   reject: proof jti already used
 
+Part F: the proof format, and the checks beyond the signature.
+20. signature length in bytes, r then s      64
+21. a proof signed in DER, as before         reject: proof signature check failed
+22. header alg says RS256                    reject: proof alg not ES256
+23. jwk carries the private key d            reject: proof jwk holds a private key
+24. no jti in the proof                      reject: proof claim missing
+25. request has ?currency=EUR, htu has none  accept
+
 all lab checks passed</code></pre>
 <div class="prose">
 <p>Check 2 is the row that has been open since module 4. Checks 4 to 6 close it, and checks 7 to 10 are the individual reasons each proof field exists.</p>
 <p>Check 15 deserves a moment. The lab cannot tell the real client from an attacker holding its key, and neither can the control. That is not a gap in the lab, it is the definition of what proof of possession means.</p>
 <p>Checks 17 to 19 are two clients sharing one <code>jti</code> store. ExampleAir and ExampleRail each hold a token bound to their own key, and both count their <code>jti</code> values from <code>p-1</code>, which section 4.2 forbids. With the store keyed by <code>jti</code> alone, check 17 shows ExampleRail's valid proof refused as a replay. Keyed by the key thumbprint and <code>jti</code>, check 18 accepts both, and check 19 still refuses ExampleRail's own proof sent again. Every other proof in the lab uses a random 96-bit <code>jti</code>.</p>
+<p>Part F is the proof format. A JWS signature made with ES256 is the two numbers r and s, 32 bytes each, 64 bytes in all (RFC 7518 section 3.4). The <code>cryptography</code> package returns a DER structure instead, so the lab converts in both directions, and check 20 confirms the length. Check 21 is a proof signed the way this lab signed before: the verifier refuses it, and so do other JWS implementations. A proof from this lab verified in PyJWT 2.15.0 and in Node 22's Web Crypto, the old DER proof was refused by both, and the lab accepted a proof signed by Web Crypto. That cross-check was run once when the lab changed and is not part of the lab, which needs only the <code>cryptography</code> package. Checks 22 to 25 are other checks RFC 9449 section 4.3 lists: the server accepts the one algorithm it supports, refuses a <code>jwk</code> that carries the private key, refuses a proof missing a required claim, and compares <code>htu</code> without the query and fragment, so a request with <code>?currency=EUR</code> still matches.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Comment out the <code>ath</code> comparison in <code>_check_dpop</code>. Check 10 changes from <code>reject: ath mismatch</code> to <code>accept</code>, and the lab exits 1 because it expected the rejection. Now a proof made for one token works with any other token bound to the same key.</li>
@@ -279,7 +288,7 @@ all lab checks passed</code></pre>
 <fieldset><legend>What does the run print differently?</legend>
 <label><input type="radio" name="bind-x3" value="a"> Check 6, the captured proof, becomes <code>accept</code>.</label>
 <label><input type="radio" name="bind-x3" value="b"> Check 3 becomes <code>reject: proof jti already used</code>.</label>
-<label><input type="radio" name="bind-x3" value="c" data-correct="true"> Nothing. All 19 checks pass.</label>
+<label><input type="radio" name="bind-x3" value="c" data-correct="true"> Nothing. All 25 checks pass.</label>
 <label><input type="radio" name="bind-x3" value="d"> Checks 3, 11 and 15 all fail.</label>
 </fieldset>
 <button class="button secondary" type="button" data-check-answer>Check answer</button>
@@ -288,7 +297,7 @@ all lab checks passed</code></pre>
 <ul>
 <li data-option="a">Check 6 still rejects on the <code>jti</code>. That record was made by check 3, which succeeded, so it exists under either order.</li>
 <li data-option="b">Only if the record is added without the lookup that precedes it. Moving the pair together keeps check 3 working, and getting that distinction right is the exercise.</li>
-<li data-option="c">Correct. Exit 0, 32 of 32 lines identical. Every proof in the lab is either valid or fails on something the <code>jti</code> record does not depend on, so the order never shows. Measured on a request the lab does not make, where an attacker sends an invalid proof carrying a <code>jti</code> the real client is about to use: as published the attacker's proof is refused and the client's next request is accepted; with the record moved first, the attacker's proof is still refused and the client's request then answers <code>reject: proof jti already used</code>. Anyone who can send one invalid proof can lock out a legitimate request, easily when the client counts its <code>jti</code> values and only by guessing 96 random bits when it follows section 4.2, which is why check <code>bind-03</code> in the <a href="#reference">Reference</a> layer is about where the record is written as well as that it exists.</li>
+<li data-option="c">Correct. Exit 0, 40 of 40 lines identical. Every proof in the lab is either valid or fails on something the <code>jti</code> record does not depend on, so the order never shows. Measured on a request the lab does not make, where an attacker sends an invalid proof carrying a <code>jti</code> the real client is about to use: as published the attacker's proof is refused and the client's next request is accepted; with the record moved first, the attacker's proof is still refused and the client's request then answers <code>reject: proof jti already used</code>. Anyone who can send one invalid proof can lock out a legitimate request, easily when the client counts its <code>jti</code> values and only by guessing 96 random bits when it follows section 4.2, which is why check <code>bind-03</code> in the <a href="#reference">Reference</a> layer is about where the record is written as well as that it exists.</li>
 <li data-option="d">That is what happens if the record is added on every call without the lookup in front of it, which is a different edit and a self-inflicted collision.</li>
 </ul>
 </details>
@@ -334,6 +343,7 @@ all lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>Record every accepted proof <code>jti</code> and keep it until the proof's <code>iat</code> plus 60 seconds, in a store shared across every instance serving the endpoint, keyed by the proof key's thumbprint and <code>jti</code>, and record it only after all other checks pass.</li>
 <li><span class="label base">Baseline</span>Accept proofs within 60 seconds of server time in either direction, and document that number as the replay window for anything you fail to record. A proof stamped 60 seconds ahead stays acceptable for 120 seconds after it arrives, so 60 seconds of retention counted from receipt is not enough.</li>
 <li><span class="label base">Baseline</span>Terminate mutual TLS where the binding check happens. If a certificate must be forwarded in a header, treat that header as a credential and prove no other path can set it.</li>
+<li><span class="label base">Baseline</span>Before the binding checks, verify the proof itself: <code>typ</code> is <code>dpop+jwt</code>, <code>alg</code> is one this server allows, the <code>jwk</code> holds no private key, the signature verifies in the JWS form (for ES256, 64 bytes of r and s), and <code>jti</code>, <code>htm</code>, <code>htu</code> and <code>iat</code> are all present.</li>
 <li><span class="label base">Baseline</span>A bound token presented without its proof or certificate fails. Never fall back to bearer behaviour when the binding material is absent.</li>
 <li><span class="label base">Baseline</span>Keep audience, scope and object-level authorization exactly as they were. Binding answers who is calling, not what they may do.</li>
 <li><span class="label opt">Option</span>Use a DPoP nonce supplied by the server where you need to constrain proof creation time more tightly than a clock window allows. RFC 9449 defines the mechanism.</li>
@@ -346,7 +356,7 @@ all lab checks passed</code></pre>
 <li data-check="bind-01" data-severity="High"><strong>A bound token without its proof or certificate is rejected, never downgraded</strong> <span>No fall back to bearer behaviour when the binding material is missing, including when a proxy strips the client certificate.</span></li>
 <li data-check="bind-02" data-severity="High"><strong>The proof key thumbprint is compared with the token's <code>cnf</code> claim</strong> <span>A valid proof from any other key is rejected. For certificate binding, the certificate comes from the TLS layer, not a header, unless that header is proven unsettable.</span></li>
 <li data-check="bind-03" data-severity="High"><strong>Proof replay is prevented by recording <code>jti</code> across all instances</strong> <span>Recorded only after every other check passes, and kept until the proof's <code>iat</code> plus the window, not for the window from receipt. A shared store, not per-instance memory, keyed by the proof key's thumbprint and <code>jti</code>. Test replay against a second instance.</span></li>
-<li data-check="bind-04" data-severity="High"><strong>Proofs are bound to the request and the token</strong> <span><code>htm</code>, <code>htu</code> and <code>ath</code> are all checked. Test a proof from a different endpoint and a proof paired with a different token.</span></li>
+<li data-check="bind-04" data-severity="High"><strong>Proofs are bound to the request and the token</strong> <span><code>htm</code>, <code>htu</code> and <code>ath</code> are all checked, <code>htu</code> without its query and fragment. Test a proof from a different endpoint and a proof paired with a different token.</span></li>
 <li data-check="bind-05" data-severity="High"><strong>The proof time window is short and documented</strong> <span>Stated in seconds, enforced in both directions, and understood as the replay window for anything not recorded.</span></li>
 <li data-check="bind-06" data-severity="High"><strong>Client private keys are stored at least as well as the tokens they replace</strong> <span>Non-exportable or hardware-backed where the platform allows. Binding converts token theft into key theft.</span></li>
 <li data-check="bind-07" data-severity="Critical"><strong>Binding has not displaced any existing check</strong> <span>Audience, scope, expiry, issuer and object-level authorization are all still enforced on bound tokens.</span></li>
