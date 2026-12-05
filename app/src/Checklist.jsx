@@ -44,8 +44,8 @@ export default function Checklist({ lessons, up }) {
         For other tools: <a href="checklist.json">checklist.json</a> and{" "}
         <a href="checklist.csv">checklist.csv</a>, with each item&rsquo;s
         applicability condition. The checklist data is licensed{" "}
-        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>;
-        the lessons are not.
+        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>,
+        and so are the lessons.
       </p>
       {/* Filled in the browser by ApplicabilityFilter.jsx. Empty here, so a
           reader with JavaScript off sees every item and no dead controls. */}
