@@ -101,9 +101,17 @@ def record(label, expected, actual):
 # Origins and sites.
 # ---------------------------------------------------------------------------
 
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
 def origin_of(url):
+    """An origin is scheme, host and port (RFC 6454). The port is written only
+    when it is not the scheme's default, as browsers serialize it."""
     u = urlsplit(url)
-    return "%s://%s" % (u.scheme, u.hostname)
+    scheme = u.scheme.lower()
+    port = u.port or DEFAULT_PORTS.get(scheme)
+    suffix = "" if port == DEFAULT_PORTS.get(scheme) else ":%d" % port
+    return "%s://%s%s" % (scheme, u.hostname, suffix)
 
 
 def registrable_domain(host):
@@ -871,6 +879,16 @@ def main():
     record("  but it can still send a transfer that carries the cookie",
            "200 transferred 10000 to attacker",
            own_transfer(api, maya, body="to=attacker&miles=10000").outcome)
+
+    # ---------------- Part I -------------------------------------------
+    section("Part I: an origin is scheme, host and port.")
+
+    record("the app, and the app with :443 written out: same origin",
+           True, same_origin(APP + "/account", APP + ":443/account"))
+    record("the app, and the same host on port 8443: same origin",
+           False, same_origin(APP + "/account", APP + ":8443/account"))
+    record("  the Origin header a page on port 8443 sends", APP + ":8443",
+           origin_of(APP + ":8443/account"))
 
     width = max(len(label) for label, _, _ in RESULTS if label is not None)
     for label, expected, actual in RESULTS:
