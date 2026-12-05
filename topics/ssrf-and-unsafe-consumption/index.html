@@ -99,7 +99,7 @@ http://api.partner.example.attacker.example/v1/logo.png       a subdomain prefix
 <li><strong><a href="../../glossary/index.html#allowlist">Allowlist</a> the scheme</strong>, and the port if you accept one. OWASP names both: an allow list of "URL schemes and ports".</li>
 <li><strong>Refuse address literals outright</strong> where the partner is supposed to give you a name. If you must accept them, normalise every spelling first.</li>
 <li><strong>Allowlist the host</strong> against exact names. "Ends with our partner's domain" is the subdomain bypass written as a rule.</li>
-<li><strong>Resolve, and classify the address</strong> against the special-purpose ranges. Refuse loopback, link-local, private, reserved, multicast and unspecified.</li>
+<li><strong>Resolve, and classify the address</strong> against the special-purpose ranges. Refuse loopback, link-local, private, reserved, multicast and unspecified, and then accept only an address that is globally routable: some ranges are on none of those lists.</li>
 <li><strong>Connect to the address you classified.</strong> This is the step that makes the check hold: the name resolved once, and the socket goes to the answer you checked.</li>
 <li><strong>Do not follow redirects.</strong> If you must, apply steps 1 to 6 to the target as a new URL, and bound the number of hops.</li>
 <li><strong>Treat the response as input.</strong> Size limits, timeouts, and <a href="../request-and-response-contracts/index.html">module 13</a>'s parsing limits. Any URL inside it is a caller-supplied URL.</li>
@@ -195,6 +195,11 @@ Part D: what URL validation does not settle.
 28. what the caller learns from it                       which rule refused the request
 29. a URL in that response, given the same checks        reject: address literal, link-local
 
+Part E: an address that no list names.
+30. 100.64.0.1, shared address space                     reject: address literal, non-public
+31.   what classify calls it                             non-public
+32.   what the six named properties say about it         []
+
 all lab checks passed</code></pre>
 <div class="prose">
 <p>Checks 1 to 7 are the whole argument against string checks, in seven lines. Four URLs contain the partner's hostname, one of them points at the partner, and the check cannot tell them apart because it is not looking at the host, it is looking at the line.</p>
@@ -202,9 +207,10 @@ all lab checks passed</code></pre>
 <p>Checks 19 to 22 are the redirect, and they are a sequence rather than four separate cases. Check 19 is a URL that passes every check in Part B, correctly. Check 20 follows its redirect and fetches the metadata service. Checks 21 and 22 are the two fixes, and the second is the one to use if you cannot use the first.</p>
 <p>Checks 24 to 26 are the case that survives everything above. Validation resolved the name and got a public address. The connection resolved it again and got the metadata service. Both lookups were correct, nothing was bypassed, and the request went somewhere you refused. The fix is in step 6 of the control: connect to the address, not the name.</p>
 <p>Checks 27 and 28 are the smallest finding here and the easiest to ship: a refusal that explains itself. "Address literal, private" is a true statement about the caller's input, and it tells them which rule refused the request, so they know what to change on the next attempt.</p>
+<p>Part E is the range no list names. 100.64.0.0/10 is shared address space for carrier-grade NAT (RFC 6598): Python reports it as none of the six properties the classifier asks about (check 32), and it is still not globally routable. A classifier that refuses only what it names and calls everything else public treats it as public. The lab's classifier now asks the positive question last, so 100.64.0.1 is non-public (checks 30 and 31).</p>
 <p><strong>Try next:</strong></p>
 <ul>
-<li>Add <code>"attacker.example"</code> to <code>ALLOWED_HOSTS</code> and rerun. No check changes: the run exits 0 and prints the same 40 lines, because the allowlist is an exact match and check 11 still prints <code>reject: host not on the allowlist</code>. Which checks print <code>169.254.169.254</code> for a URL whose host is on the allowlist? Those are the reason host allowlisting is not the whole control.</li>
+<li>Add <code>"attacker.example"</code> to <code>ALLOWED_HOSTS</code> and rerun. No check changes: the run exits 0 and prints the same 45 lines, because the allowlist is an exact match and check 11 still prints <code>reject: host not on the allowlist</code>. Which checks print <code>169.254.169.254</code> for a URL whose host is on the allowlist? Those are the reason host allowlisting is not the whole control.</li>
 <li>Change <code>as_address</code> to try bases 10, 16 and 8 in order rather than by prefix, returning the first one <code>ipaddress</code> accepts. The run exits 1 with one failure: check 14 still rejects, and its reason changes from <code>reject: address literal, link-local</code> to <code>reject: address literal, reserved</code>. It now rejects for the wrong reason: print what the octal form resolves to under that version.</li>
 <li>In Part C, change the line <code>resolve = lambda host: public</code> to <code>resolve = lambda host: ipaddress.ip_address("127.0.0.1")</code>. The run exits 1 with five failures: check 19 changes to <code>reject: resolves to loopback</code> and checks 20 to 23 print the same, which shows which step actually refused the request.</li>
 <li>Take a URL fetcher in your own codebase and write down which of the nine control steps it performs. Most perform two.</li>
@@ -313,7 +319,7 @@ all lab checks passed</code></pre>
 </div>
 <fieldset><legend>What does the run print differently?</legend>
 <label><input type="radio" name="out-x4" value="a"> Check 19 prints <code>accept</code> with no address.</label>
-<label><input type="radio" name="out-x4" value="b" data-correct="true"> Nothing. All 29 checks pass.</label>
+<label><input type="radio" name="out-x4" value="b" data-correct="true"> Nothing. All 32 checks pass.</label>
 <label><input type="radio" name="out-x4" value="c"> Check 22 becomes <code>fetched 169.254.169.254</code>.</label>
 <label><input type="radio" name="out-x4" value="d"> Checks 25 and 26 change, because validation no longer notices the second answer.</label>
 </fieldset>
@@ -322,7 +328,7 @@ all lab checks passed</code></pre>
 <details class="exercise-answers"><summary>Every option, and why</summary>
 <ul>
 <li data-option="a">The line that returns the address is not one of the three deleted. Check 19 still prints <code>accept: connect to 203.0.113.10</code>.</li>
-<li data-option="b">Correct. Exit 0, 40 of 40 lines identical. Every time the lab resolves a name inside <code>validate</code>, the answer is <code>203.0.113.10</code>, which classifies as global, so the deleted lines never refused anything. Measured on a request the lab does not make, the intended URL with a resolver that answers <code>169.254.169.254</code>: as published <code>validate</code> answers <code>reject: resolves to link-local</code>, and with the lines deleted it answers <code>accept: connect to 169.254.169.254</code>. A resolver that answers <code>10.0.0.5</code> goes from <code>reject: resolves to private</code> to <code>accept: connect to 10.0.0.5</code>. An allowlisted name is only a name, and whoever controls its DNS record chooses the address. Check <code>out-02</code> in the <a href="#reference">Reference</a> layer is about resolved addresses, and nothing in this lab's own run would notice it missing.</li>
+<li data-option="b">Correct. Exit 0, 45 of 45 lines identical. Every time the lab resolves a name inside <code>validate</code>, the answer is <code>203.0.113.10</code>, which classifies as global, so the deleted lines never refused anything. Measured on a request the lab does not make, the intended URL with a resolver that answers <code>169.254.169.254</code>: as published <code>validate</code> answers <code>reject: resolves to link-local</code>, and with the lines deleted it answers <code>accept: connect to 169.254.169.254</code>. A resolver that answers <code>10.0.0.5</code> goes from <code>reject: resolves to private</code> to <code>accept: connect to 10.0.0.5</code>. An allowlisted name is only a name, and whoever controls its DNS record chooses the address. Check <code>out-02</code> in the <a href="#reference">Reference</a> layer is about resolved addresses, and nothing in this lab's own run would notice it missing.</li>
 <li data-option="c">The redirect target in check 22 is an address literal. It is refused by the address literal test, which runs before any name is resolved and which this edit leaves alone.</li>
 <li data-option="d">Checks 25 and 26 show a second lookup that happens after <code>validate</code> has returned. Validation never saw that answer under either version, so those lines print the same.</li>
 </ul>
