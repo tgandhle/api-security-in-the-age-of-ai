@@ -233,7 +233,7 @@ all lab checks passed</code></pre>
 <section class="course-quiz" data-quiz data-quiz-id="gateway-enforcement-check" data-correct-feedback="Correct. A gateway has the request but not the object, so it cannot compare the caller with the owner of the record being asked for. That check only exists where the data is loaded." data-incorrect-feedback="Not quite. Credential validation, rate limits and schema validation all need only the request, which a gateway has in full. Object-level authorization needs the record, which the gateway never loads.">
 <p class="kicker">Quick check</p>
 <h2>What a gateway cannot do</h2>
-<fieldset><legend>Which control can a gateway not perform on your behalf, however it is configured?</legend>
+<fieldset><legend>Which of these does a gateway not have the information to decide on its own?</legend>
 <label><input type="radio" name="gw" value="authn"> Validating the caller's credential.</label>
 <label><input type="radio" name="gw" value="object" data-correct="true"> Checking that the caller owns the record they asked for.</label>
 <label><input type="radio" name="gw" value="rate"> Applying a rate limit across callers.</label>
