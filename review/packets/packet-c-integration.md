@@ -163,7 +163,7 @@ Confirm each is technically sound. These are the project's position, not a sourc
 - **16-B2** Compare the covered timestamp against your clock, with a stated window of 300 seconds.
 - **16-B3** Compare signatures in constant time.
 - **16-B4** Claim the event identifier before processing, in a store every instance shares, keyed by sender and identifier, and keep it longer than the freshness window.
-- **16-B5** Acknowledge first and process asynchronously, so a slow handler does not become a retry storm.
+- **16-B5** Record the event durably, then acknowledge, then process asynchronously, so a slow handler does not become a retry storm and an acknowledged event is never lost.
 - **16-B6** Use one secret per sender, rotatable with an overlap. A shared secret lets any sender forge as another.
 - **16-B7** Treat the endpoint URL as public and the event contents as untrusted input, including any URL inside them.
 

@@ -122,7 +122,7 @@
 
 <h2>3. The control</h2>
 <ol class="steps prose">
-<li><strong>Pick the algorithm from the worst moment you will accept.</strong> Fixed window if double the limit in two seconds is fine. Token bucket if you want to permit a burst and name its size. Sliding window if you want neither.</li>
+<li><strong>Pick the algorithm from the worst moment you will accept.</strong> Fixed window if double the limit in two seconds is fine. Token bucket if you want to permit a burst and name its size. Sliding window if you want no doubling at the boundary; it still lets the whole limit through at once into an empty window, so add a token bucket if the burst itself needs a ceiling.</li>
 <li><strong>Count cost, not requests,</strong> wherever requests differ by more than a small factor. Assign each operation a weight and limit the total weight.</li>
 <li><strong>Add a quota beside the rate.</strong> The rate protects the system from a moment. The quota protects the business from a day, and the number comes from whoever knows what the flow is worth.</li>
 <li><strong>Decide what the limit is per,</strong> and price the alternative. Per caller, per account, per endpoint, per tenant. If a second identity is free, the per-caller limit is decoration. Whatever it is per, key the counter by that. A counter every caller shares lets one caller use up everyone's allowance, and so does a global ceiling with no per-caller limit beneath it.</li>
