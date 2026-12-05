@@ -33,6 +33,9 @@ printed, so the output is the same on every run.
           window longer than the token's life, filling the quota leaves the
           owner with no working link. With the window equal to the token's
           life, the last message the owner was sent is always still valid.
+  Part H  registering an address that already has an account changes
+          nothing about that account, and a password reset cancels an
+          address change that was asked for before it and not yet confirmed.
 
 Deliberate simplifications, so nothing here is mistaken for production code:
 
@@ -229,6 +232,7 @@ class FixedAuth:
     FAILED = Resp(401, "invalid credentials")
     RESET_SENT = Resp(200, "if that address has an account, a reset message was sent")
     CHANGE_SENT = Resp(200, "if that address can be used, a confirmation link was sent to it")
+    REGISTERED = Resp(200, "registration received")
 
     def __init__(self, clock):
         self.clock = clock
@@ -266,8 +270,17 @@ class FixedAuth:
         problem = password_problem(password, email)
         if problem:
             return Resp(400, problem)
+        if email in self.users:
+            # The address already has an account. Nothing about it changes:
+            # not the password, the second factor or the sessions. Its owner
+            # is told, and the requester hears the same answer as a new
+            # account. A real service makes this check and the insert one
+            # step, with a unique constraint on the address.
+            self.notices[email].append(
+                "someone tried to register an account with this address; nothing changed")
+            return self.REGISTERED
         self.users[email] = self._record(password)
-        return Resp(200, "account created")
+        return self.REGISTERED
 
     def enrol_totp(self, email):
         self.users[email]["seed"] = secrets.token_bytes(20)
@@ -362,6 +375,8 @@ class FixedAuth:
         self.users[email]["seed"] = seed
         for sid in [s for s, owner in self.sessions.items() if owner == email]:
             del self.sessions[sid]             # sessions opened with the old password end
+        for key in [k for k, v in self.address_changes.items() if v["email"] == email]:
+            del self.address_changes[key]      # so do address changes not yet confirmed
         self.by_account.pop(email, None)
         self.notices[email].append("your password was reset")
         return Resp(200, "password changed, sign in to continue")
@@ -730,6 +745,48 @@ def main():
             gaps += 1
         f.clock.advance(1)
     record("  seconds of that hour with no working link in chen's inbox", 0, gaps)
+
+    # ------------------------------------------------------------------ H
+    section("Part H: an address already in use, and a change made before a reset.")
+    f = fixed()
+    seed = f.enrol_totp(ben)
+    kept = dict(f.users[ben])
+    taken_pw = secrets.token_urlsafe(12)
+    record("registration with ben's address and a new password",
+           "200 registration received", show(f.register(ben, taken_pw)))
+    record("  ben's stored record afterwards is unchanged", True, f.users[ben] == kept)
+    record("  the new password signs in to ben's account",
+           "401 invalid credentials", show(f.login(ben, taken_pw, attacker)))
+    record("  ben, with his own password and the current code", 200,
+           f.login(ben, pw[ben], owner, totp(seed, f.clock.now)).status)
+    record("  messages waiting for ben",
+           ["someone tried to register an account with this address; nothing changed"],
+           list(f.notices[ben]))
+    gia_pw = secrets.token_urlsafe(12)
+    record("  a new address registers, then signs in",
+           ["200 registration received", 200],
+           [show(f.register("gia@guest.example", gia_pw)),
+            f.login("gia@guest.example", gia_pw, owner).status])
+    f = fixed()
+    session = f.login(chen, pw[chen], attacker).session     # chen's password is stolen
+    record("mal, with chen's stolen password, moves her to his address",
+           "200 if that address can be used, a confirmation link was sent to it",
+           show(f.change_email(session, "mal@attacker.example", pw[chen], attacker)))
+    link = f.outbox["mal@attacker.example"][-1]
+    f.request_reset(chen, owner)
+    new_pw = secrets.token_urlsafe(12)
+    record("  chen resets her password before mal opens the link",
+           "200 password changed, sign in to continue",
+           show(f.reset(chen, f.outbox[chen][-1], new_pw, owner)))
+    record("  mal then opens the link sent to his address",
+           "401 invalid or expired confirmation link",
+           show(f.confirm_email(link, attacker)))
+    record("  chen signs in with her new password", 200, f.login(chen, new_pw, owner).status)
+    session = f.login(chen, new_pw, owner).session
+    f.change_email(session, "chen@work.example", new_pw, owner)
+    record("  a change chen asks for after the reset still confirms",
+           "200 email changed",
+           show(f.confirm_email((f.outbox["chen@work.example"] or [None])[-1], owner)))
 
     width = max(len(label) for label, _, _ in RESULTS if label is not None)
     for label, expected, actual in RESULTS:
