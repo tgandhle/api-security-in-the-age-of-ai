@@ -103,7 +103,10 @@ def classify(address):
                  "is_private", "is_multicast"):
         if getattr(address, name):
             return name[3:].replace("_", "-")
-    return "global"
+    # Not on any list above is not the same as public. 100.64.0.0/10, shared
+    # address space for carrier NAT (RFC 6598), is none of those six and is
+    # still not globally routable. Ask the positive question last.
+    return "global" if address.is_global else "non-public"
 
 
 def validate(url, resolve=None):
@@ -226,6 +229,17 @@ def main():
     next_url = "https://169.254.169.254/latest/meta-data/iam/"
     check("a URL in that response, given the same checks",
           "reject: address literal, link-local", validate(next_url))
+
+    print()
+    print("Part E: an address that no list names.")
+
+    shared = ipaddress.ip_address("100.64.0.1")
+    check("100.64.0.1, shared address space", "reject: address literal, non-public",
+          validate("https://100.64.0.1/internal"))
+    check("  what classify calls it", "non-public", classify(shared))
+    check("  what the six named properties say about it", "[]",
+          str([n for n in ("is_unspecified", "is_loopback", "is_link_local", "is_reserved",
+                           "is_private", "is_multicast") if getattr(shared, n)]))
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()

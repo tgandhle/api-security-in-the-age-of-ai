@@ -219,6 +219,16 @@ Part E: the notification arriving at the client's webhook.
 
 Part D again: the allowed host as userinfo, another host behind it.
 52.   https://hooks.exampleair.example:x@inside.exampleair.example/a2a refuse: inside.exampleair.example is not an allowed webhook host
+53.   the allowed host, resolving to 100.64.0.1              refuse: resolves to 100.64.0.1, which is not a public address
+
+Part E again: one task, two updates.
+54. task-7781 working, then completed 20s later              ['accept: task-7781', 'accept: task-7781']
+55.   the completed update sent again                        reject: already handled
+
+Part B again: where the card was served from, compared as an origin.
+56.   interface with :443 written out                        yes
+57.   interface over http                                    no
+58.   interface on port 8443                                 no
 
 all lab checks passed</code></pre>
 <div class="prose">
@@ -229,11 +239,12 @@ all lab checks passed</code></pre>
 <p>Part D is worth running twice. Checks 30 to 32 are refused by the allowlist before anything resolves. Check 52 writes the allowed host as userinfo in front of <code>@inside.exampleair.example</code>, and the allowlist refuses it on <code>inside.exampleair.example</code>, because <code>check_webhook</code> tests the parsed host name, not the text after <code>https://</code>. Checks 33 to 35 put three names on the allowlist, two of them the hosts from checks 31 and 32, and refuse each on the address it resolves to, which is what the second check is for. Then checks 37 to 41: an allowlisted host, public at validation, internal at send. Both checks passed, in order, on a name that was in the allowlist the whole time.</p>
 <p>Checks 48 and 49 are the task id test on its own. The notification in check 48 is signed with the right key, carries the current time and the right token, and names <code>task-9999</code>, which the client never created. The signature, freshness and token tests all pass it, and the comparison with the set of created tasks refuses it. Check 49 changes only the task id, to <code>task-7782</code>, which the client did create, and the webhook accepts it.</p>
 <p>Checks 50 and 51 are the control group. The POST in check 50 is unsigned, an hour old, carries the wrong token and names a task the client never created, so it fails four of the tests the strict webhook applies. Check 51 sends it again, which is a replay and fails the fifth. A webhook that verifies nothing accepts it both times, which is the state a webhook is in on the day it is first stood up.</p>
+<p>Three later checks close gaps in the model. Check 53 is a webhook host on the allowlist that resolves to 100.64.0.1: it is on none of the ranges the check names and is still not public, so the check now accepts only a globally routable address. Checks 54 and 55 are one task sending two updates: the webhook used to record the task id, so the completed update after working was refused as already handled; it now records each notification, and the completed one sent again is still refused. Checks 56 to 58 compare the interface with where the card was served from as an origin: <code>:443</code> written out is the same origin, http and port 8443 are not.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Change <code>canonical</code> to <code>sort_keys=False</code> and rerun. Two checks fail, and they tell you what canonicalization was buying.</li>
 <li>Make <code>verify_card</code> compute over the whole card including <code>signatures</code>. Four checks fail, including the ones that were supposed to succeed.</li>
-<li>Add the attacker's kid and key to <code>keys</code>, as a verifier that accepts any key the card names would. The run prints the same 68 lines, because no check verifies the lookalike card against <code>keys</code>. Add <code>print(kid_or_why(lookalike, keys))</code> after check 11: it prints <code>attacker-1</code> where the published <code>keys</code> gives <code>refused: no signature verifies</code>. Decide what is left of the check.</li>
+<li>Add the attacker's kid and key to <code>keys</code>, as a verifier that accepts any key the card names would. The run prints the same 78 lines, because no check verifies the lookalike card against <code>keys</code>. Add <code>print(kid_or_why(lookalike, keys))</code> after check 11: it prints <code>attacker-1</code> where the published <code>keys</code> gives <code>refused: no signature verifies</code>. Decide what is left of the check.</li>
 <li>Add a <code>seat-refund</code> skill to the declared list so it matches the reachable list. The run exits 1 with two failures: check 20 prints <code>3</code> and check 22 prints <code>[]</code>. Decide whether that fixed anything or just moved the finding.</li>
 <li>For an agent integration you run: write down which key you verify the counterparty's card against, and how you got it. If the answer is that you fetch it from them, that is this module's finding.</li>
 </ul>
@@ -339,7 +350,7 @@ all lab checks passed</code></pre>
 </div>
 <fieldset><legend>What does the run print differently?</legend>
 <label><input type="radio" name="a2a-x4" value="a"> Check 47, captured an hour ago, becomes <code>accept: task-7782</code>.</label>
-<label><input type="radio" name="a2a-x4" value="b" data-correct="true"> Nothing. All 52 checks pass.</label>
+<label><input type="radio" name="a2a-x4" value="b" data-correct="true"> Nothing. All 58 checks pass.</label>
 <label><input type="radio" name="a2a-x4" value="c"> Check 42 becomes <code>reject: outside the freshness window</code>.</label>
 <label><input type="radio" name="a2a-x4" value="d"> Checks 50 and 51 change, because they carry a timestamp an hour old.</label>
 </fieldset>
@@ -348,7 +359,7 @@ all lab checks passed</code></pre>
 <details class="exercise-answers"><summary>Every option, and why</summary>
 <ul>
 <li data-option="a">Check 47 is an hour in the past. <code>now - note["timestamp"]</code> is 3600 with or without <code>abs()</code>, and 3600 is more than the 300 second window.</li>
-<li data-option="b">Correct. Exit 0, 68 of 68 lines identical. Every timestamp in the lab is now or in the past, so the lab cannot tell the two versions apart. Measured on a notification the lab does not send, correctly signed, naming <code>task-7782</code>, which the client created, with the right task token and a timestamp one hour in the future: as published a new <code>Webhook</code> answers <code>reject: outside the freshness window</code>, and without <code>abs()</code> it answers <code>accept: task-7782</code>. The window now has one edge. A notification stamped ahead of the receiver's clock stays acceptable until that time arrives and for 300 seconds after it. Check <code>a2a-04</code> in the <a href="#reference">Reference</a> layer asks for freshness, and a test that only looks backwards checks half of it.</li>
+<li data-option="b">Correct. Exit 0, 78 of 78 lines identical. Every timestamp in the lab is now or in the past, so the lab cannot tell the two versions apart. Measured on a notification the lab does not send, correctly signed, naming <code>task-7782</code>, which the client created, with the right task token and a timestamp one hour in the future: as published a new <code>Webhook</code> answers <code>reject: outside the freshness window</code>, and without <code>abs()</code> it answers <code>accept: task-7782</code>. The window now has one edge. A notification stamped ahead of the receiver's clock stays acceptable until that time arrives and for 300 seconds after it. Check <code>a2a-04</code> in the <a href="#reference">Reference</a> layer asks for freshness, and a test that only looks backwards checks half of it.</li>
 <li data-option="c">Check 42 carries the current time. The difference is 0 either way.</li>
 <li data-option="d">Checks 50 and 51 go to a webhook built with <code>window=None</code>, which skips the freshness test entirely. They print <code>accept: task-9999</code> as before.</li>
 </ul>
@@ -391,8 +402,8 @@ all lab checks passed</code></pre>
 <li data-check="a2a-01" data-severity="High"><strong>Agent cards are verified against an out-of-band key per counterparty</strong> <span>Not against a key the card names or the serving domain supplies. A forged card signed with the forger's own key verifies perfectly.</span></li>
 <li data-check="a2a-02" data-severity="High"><strong>Credentials never travel inside a task conversation</strong> <span>Section 7.6.1 has agents receive credentials out of band unless an in-band mechanism was negotiated beforehand. With none negotiated, a request to deliver one in-band is a finding.</span></li>
 <li data-check="a2a-03" data-severity="Critical"><strong>Client-supplied webhook URLs are allowlisted and address-checked</strong> <span>A name check and an address check are different checks. The A2A documentation says servers should not POST blindly to any URL a client provides.</span></li>
-<li data-check="a2a-04" data-severity="Critical"><strong>Inbound notifications are verified on signature, freshness and task token</strong> <span>And on the task id: section 4.3.3 says clients MUST validate that it matches an expected task. And on an identifier, so a replay is handled once. The webhook URL should be treated as public.</span></li>
-<li data-check="a2a-06" data-severity="High"><strong>A card's interface URL is on the origin that served the card</strong> <span>Or the split is a recorded decision. A signature check alone does not catch an off-origin interface.</span></li>
+<li data-check="a2a-04" data-severity="Critical"><strong>Inbound notifications are verified on signature, freshness and task token</strong> <span>And on the task id: section 4.3.3 says clients MUST validate that it matches an expected task. And on the notification's own identity, its signed time and body, so a replay is handled once while a later update for the same task, working then completed, still arrives. The webhook URL should be treated as public.</span></li>
+<li data-check="a2a-06" data-severity="High"><strong>A card's interface URL is on the origin that served the card</strong> <span>Compared as an origin, scheme, host and port, so http or another port is a different origin. Or the split is a recorded decision. A signature check alone does not catch an off-origin interface.</span></li>
 <li data-check="a2a-07" data-severity="High"><strong>Credentials your agent may obtain are a pre-agreed list</strong> <span>With the out-of-band path for each, so a mid-task request is matched rather than assessed on its wording.</span></li>
 <li data-check="a2a-08" data-severity="Medium"><strong>Declared skills are compared with the skills the endpoint answers</strong> <span>The undeclared one is the one with no review behind it.</span></li>
 <li data-check="a2a-09" data-severity="Medium"><strong>The public agent card contains nothing you would not publish</strong> <span>Sensitive detail moves behind an authenticated extended card, and the card endpoint is access-controlled if its content warrants it.</span></li>

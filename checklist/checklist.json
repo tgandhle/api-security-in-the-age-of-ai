@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "f3b54a8b4b773bce",
+  "data_version": "a0fd7077c7936ae3",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -157,7 +157,7 @@
       "id": "a2a-04",
       "severity": "Critical",
       "title": "Inbound notifications are verified on signature, freshness and task token",
-      "detail": "And on the task id: section 4.3.3 says clients MUST validate that it matches an expected task. And on an identifier, so a replay is handled once. The webhook URL should be treated as public.",
+      "detail": "And on the task id: section 4.3.3 says clients MUST validate that it matches an expected task. And on the notification's own identity, its signed time and body, so a replay is handled once while a later update for the same task, working then completed, still arrives. The webhook URL should be treated as public.",
       "lesson": "Agent-to-agent",
       "lesson_path": "topics/agent-to-agent/index.html#reference",
       "applicability": {
@@ -1294,7 +1294,7 @@
       "id": "a2a-06",
       "severity": "High",
       "title": "A card's interface URL is on the origin that served the card",
-      "detail": "Or the split is a recorded decision. A signature check alone does not catch an off-origin interface.",
+      "detail": "Compared as an origin, scheme, host and port, so http or another port is a different origin. Or the split is a recorded decision. A signature check alone does not catch an off-origin interface.",
       "lesson": "Agent-to-agent",
       "lesson_path": "topics/agent-to-agent/index.html#reference",
       "applicability": {

@@ -253,12 +253,18 @@ Part H: a bearer token in the Authorization header instead.
 75. the same script and the HttpOnly session cookie: document.cookie       {}
 76.   but it can still send a transfer that carries the cookie             200 transferred 10000 to attacker
 
-all 76 lab checks passed</code></pre>
+Part I: an origin is scheme, host and port.
+77. the app, and the app with :443 written out: same origin                True
+78. the app, and the same host on port 8443: same origin                   False
+79.   the Origin header a page on port 8443 sends                          https://app.exampleair.example:8443
+
+all 79 lab checks passed</code></pre>
 <div class="prose">
 <p>Four results are worth reading twice. Checks 8 to 14 are the JSON claim. Declared as <code>application/json</code>, the forged request needs a preflight, the API refuses it, and nothing reaches the handler. Labelled <code>text/plain</code>, the same bytes go straight through, and a server that parses whatever arrives moves the miles. Only the server that answers <code>415</code> is protected, and it still serves its own page.</p>
 <p>Checks 24 to 30 are the <code>SameSite</code> table. <code>Lax</code> and the unset default differ from <code>Strict</code> in one row, the link, and check 32 shows what that row costs when a GET route changes state. Check 35 is the price of <code>Strict</code>: a legitimate link from a partner site arrives logged out. Checks 28 and 36 are the limit of the whole attribute: a sibling subdomain is same-site, so even <code>Strict</code> sends the cookie.</p>
 <p>Checks 42 to 48 show why the cheat sheet recommends the signed form of the double-submit cookie. The sibling host plants a cookie named <code>csrf</code> for the parent domain with a longer path, so it is listed first (section 5.8.3 of the draft says a browser should list longer paths first), and the unsigned comparison passes. The signed token is tied to Maya's session, so neither a value the attacker chose nor the attacker's own valid token works. A <code>__Host-</code> name also stops the plant, because the browser refuses a <code>__Host-</code> cookie that has a <code>Domain</code> or a <code>Path</code> other than <code>/</code>, and the plant needs both.</p>
 <p>Check 60 is the reason step 1 comes first. With both source checks on, a link to the GET transfer route still moves the miles, because the checks examine unsafe methods only.</p>
+<p>Part I is what an origin is: scheme, host and port (RFC 6454). The lab's <code>origin_of</code> used to drop the port, so a page on port 8443 of the app's host counted as the app's own origin. Checks 77 to 79 show the default port written out is the same origin, port 8443 is not, and the <code>Origin</code> header a page on port 8443 sends names its port.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>In <code>Api.DEFAULTS</code>, change <code>state_changing_get=True</code> to <code>False</code> and run it again. Four checks change: 5, 32 and 60 print <code>405 use POST</code>, and check 6 prints <code>10000</code> because only the form in Part A still pays the attacker. The lab reports those four and exits 1. One setting closes a hole that three different parts of the lab had open.</li>

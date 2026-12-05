@@ -416,13 +416,18 @@ def accept_listing(qualified, definition, pins, whole=True):
 
 
 def session_allowed(servers):
-    """No third-party server in a session that holds a tool which writes."""
-    writes = any(t["writes"] for s in servers.values() if s["operated_by"] == "us"
-                 for t in s["tools"])
-    third = sorted(sid for sid, s in servers.items()
-                   if s["operated_by"] != "us")
-    if writes and third:
-        return "refused: %s loaded beside a tool that writes" % ",".join(third)
+    """No third-party server in a session that holds a tool which writes.
+
+    Any other server's write tool counts, whoever operates it: text from a
+    third-party weather server can steer a third-party mailer as easily as
+    ours. A server's own write tools do not count against it, because its
+    author can already write through them."""
+    beside = sorted(sid for sid, s in servers.items()
+                    if s["operated_by"] != "us"
+                    and any(t["writes"] for oid, other in servers.items() if oid != sid
+                            for t in other["tools"]))
+    if beside:
+        return "refused: %s loaded beside a tool that writes" % ",".join(beside)
     return "allowed"
 
 
@@ -765,6 +770,13 @@ def main():
     check("  the ordinary logo still loads",
           "['https://img.exampleair.example/logo.png']",
           str(fetched_on_render(render_allowlisted(logo))))
+
+    print()
+    print("Part H again: a third-party server beside a third-party tool that writes.")
+    check("weather and mailer, both third party",
+          "refused: weather loaded beside a tool that writes",
+          session_allowed({k: SERVERS[k] for k in ("weather", "mailer")}))
+    check("  mailer alone", "allowed", session_allowed({"mailer": SERVERS["mailer"]}))
 
     failures =[r for r in RESULTS if r[2] != r[1]]
     print()
