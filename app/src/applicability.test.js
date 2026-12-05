@@ -104,7 +104,13 @@ test("with every fact no, exactly the conditional items are hidden, each with a 
       assert.ok(excludedBy(item.condition, resolved).length > 0, id);
     }
   }
-  assert.equal(n, 218);
+  assert.equal(n, 217);
+});
+
+test("no to externally obtained model artifacts keeps the model pipeline item msc-09", () => {
+  const { resolved } = resolve({ model_artifacts: NO }, facts);
+  const item = Object.fromEntries(items)["msc-09"];
+  assert.equal(hidden(item.condition, resolved), false);
 });
 
 test("one fact answered no hides only items that need it, and names it", () => {

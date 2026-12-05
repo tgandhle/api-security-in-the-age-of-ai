@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "6f1f0d9849d3b75a",
+  "data_version": "775e86c2cdc71e20",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -2617,12 +2617,8 @@
       "lesson": "Model and artifact supply chain",
       "lesson_path": "topics/model-supply-chain/index.html#reference",
       "applicability": {
-        "condition": {
-          "all_of": [
-            "model_artifacts"
-          ]
-        },
-        "reason": "A pipeline that builds and signs models exists only where the team builds or deploys model artifacts."
+        "condition": "always",
+        "reason": "A team can build and sign its own models from nothing obtained elsewhere, and no fact asks whether it does, so a No to externally obtained artifacts cannot rule the pipeline out."
       }
     },
     {
