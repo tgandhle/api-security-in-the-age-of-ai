@@ -2028,12 +2028,8 @@
       "reason": "The inventory includes packages, which every system loads, so it applies even where no model or dataset is present."
     },
     "msc-09": {
-      "condition": {
-        "all_of": [
-          "model_artifacts"
-        ]
-      },
-      "reason": "A pipeline that builds and signs models exists only where the team builds or deploys model artifacts."
+      "condition": "always",
+      "reason": "A team can build and sign its own models from nothing obtained elsewhere, and no fact asks whether it does, so a No to externally obtained artifacts cannot rule the pipeline out."
     },
     "msc-10": {
       "condition": "always",
