@@ -100,7 +100,7 @@
 <li><strong>Compare in <a href="../../glossary/index.html#constant-time-comparison">constant time</a></strong>, with a library function built for it.</li>
 <li><strong>Claim the event identifier before doing the work,</strong> in a store every instance shares, keyed by sender and identifier. RFC 8417 requires a <code>jti</code> to be unique within a particular event feed, and two senders' feeds can use the same value, so a store keyed by the identifier alone lets one sender's identifiers silently drop another sender's events.</li>
 <li><strong>Answer identically</strong> whether or not you have seen the event. RFC 8935 requires it, and it also keeps the endpoint from being a lookup service for event identifiers.</li>
-<li><strong>Acknowledge fast and process asynchronously.</strong> A sender waiting on your business logic will time out and retry, which produces duplicates you then have to handle anyway.</li>
+<li><strong>Store the event, acknowledge fast, process asynchronously.</strong> A sender waiting on your business logic will time out and retry, which produces duplicates you then have to handle anyway. But the acknowledgement tells the sender it can stop retrying, so record the event durably before you send it: an event acknowledged and then lost in a crash is gone for good. The lab keeps everything in memory and applies each event before answering, so it shows neither half of this.</li>
 <li><strong>Do not trust order.</strong> Make each handler tolerate arriving first, and reconcile against the sender's state rather than assuming a sequence.</li>
 <li><strong>Treat the event as data.</strong> Any URL inside it is a caller-supplied URL, which is <a href="../ssrf-and-unsafe-consumption/index.html">module 14</a>.</li>
 </ol>
@@ -114,7 +114,7 @@
 <tr><td>Freshness window</td><td>300 seconds, stated in your documentation</td><td>Tighten where clocks are reliable. The window is the replay window for anything you fail to record.</td></tr>
 <tr><td>Event identifiers</td><td>Recorded before processing, in a shared store, kept longer than the window</td><td>Never per instance, and never recorded after the work.</td></tr>
 <tr><td>The response</td><td>202 on success, the same for a duplicate, 400 on a bad event</td><td>RFC 8935 specifies 202 for a valid event and 400 for one that fails parsing, validation or authentication, and requires the duplicate to look like the first.</td></tr>
-<tr><td>Processing</td><td>Acknowledge first, work asynchronously</td><td>Synchronous processing turns your slow day into the sender's retry storm.</td></tr>
+<tr><td>Processing</td><td>Store durably, acknowledge, then work asynchronously</td><td>Synchronous processing turns your slow day into the sender's retry storm.</td></tr>
 <tr><td>Ordering</td><td>Assume none</td><td>Reconcile against the sender's current state where order genuinely matters.</td></tr>
 <tr><td>Secrets</td><td>One per sender, rotatable with an overlap</td><td>A shared secret across senders means any of them can forge as another. Module 3 applies here too.</td></tr>
 <tr><td>Endpoint URL</td><td>Not a secret</td><td>An unguessable URL is not authentication. It leaks in logs, referrers and support tickets.</td></tr>
@@ -346,7 +346,7 @@ all lab checks passed</code></pre>
 <li><span class="label base">Baseline</span>Compare the covered timestamp against your clock, with a stated window of 300 seconds.</li>
 <li><span class="label base">Baseline</span>Compare signatures in constant time.</li>
 <li><span class="label base">Baseline</span>Claim the event identifier before processing, in a store every instance shares, keyed by sender and identifier, and keep it longer than the freshness window.</li>
-<li><span class="label base">Baseline</span>Acknowledge first and process asynchronously, so a slow handler does not become a retry storm.</li>
+<li><span class="label base">Baseline</span>Record the event durably, then acknowledge, then process asynchronously, so a slow handler does not become a retry storm and an acknowledged event is never lost.</li>
 <li><span class="label base">Baseline</span>Use one secret per sender, rotatable with an overlap. A shared secret lets any sender forge as another.</li>
 <li><span class="label base">Baseline</span>Treat the endpoint URL as public and the event contents as untrusted input, including any URL inside them.</li>
 <li><span class="label opt">Option</span>Have the sender authenticate the connection as well, with mutual TLS, which RFC 8935 section 3 names as one way to establish the transmitter's identity.</li>
