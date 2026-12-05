@@ -6,6 +6,7 @@ import ThemeToggle from "./ThemeToggle.jsx";
 import Sidebar from "./Sidebar.jsx";
 import LessonNav from "./LessonNav.jsx";
 import { course, lessons } from "./course-index.js";
+import { initGlossaryPopover } from "./glossary-popover.js";
 
 const slug = document.body.dataset.courseLesson;
 // Not `|| "../../"`: the home page's data-up is the empty string, which is
@@ -72,6 +73,10 @@ if (applicabilityMount) {
     createRoot(applicabilityMount).render(<ApplicabilityFilter />);
   });
 }
+
+// Glossary links in a lesson open their definition beside the term. Pages
+// without the definitions JSON, and browsers without popovers, keep plain links.
+initGlossaryPopover();
 
 const themeMount = document.getElementById("theme-mount");
 if (themeMount) {
