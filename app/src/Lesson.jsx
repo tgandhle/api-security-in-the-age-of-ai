@@ -1,8 +1,15 @@
+import { definitionsFor, scriptJson } from "./glossary-links.js";
+
 // A lesson renders the blocks extract_lessons.py captured, in order, as the
 // markup they already are. The one block it replaces is the lesson-status
 // line, which is numbering rather than content and belongs to the course.
-export default function Lesson({ lesson, total }) {
+//
+// The definitions of the glossary terms the lesson links to go into the page
+// as JSON, for glossary-popover.js. Only those terms, so no page carries the
+// whole glossary. Without JavaScript the JSON is inert and the links work.
+export default function Lesson({ lesson, total, terms = [] }) {
   const blocks = lesson.record.blocks;
+  const definitions = definitionsFor(blocks, terms);
   return (
     <main id="main-content" tabIndex={-1}>
       {blocks.map((block, i) =>
@@ -11,6 +18,10 @@ export default function Lesson({ lesson, total }) {
         ) : (
           <div key={i} dangerouslySetInnerHTML={{ __html: block.html }} />
         )
+      )}
+      {Object.keys(definitions).length > 0 && (
+        <script type="application/json" id="glossary-terms"
+                dangerouslySetInnerHTML={{ __html: scriptJson(definitions) }} />
       )}
     </main>
   );

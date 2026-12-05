@@ -81,7 +81,8 @@ export function renderRegions(route) {
     rail: renderToString(
       <Sidebar lessons={lessons} current={route.slug} up={route.up}
                completed={[]} />),
-    body: renderToString(<Lesson lesson={route.lesson} total={course.total} />),
+    body: renderToString(<Lesson lesson={route.lesson} total={course.total}
+                                 terms={glossary.terms} />),
     lessonNav: renderToString(
       <LessonNav
         previous={route.at > 0 ? lessons[route.at - 1] : null}
