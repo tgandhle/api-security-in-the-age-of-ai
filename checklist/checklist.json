@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "data_version": "f5f69f7e66902da1",
+  "data_version": "f3b54a8b4b773bce",
   "license": {
     "id": "CC-BY-4.0",
     "url": "https://creativecommons.org/licenses/by/4.0/",
@@ -3347,7 +3347,7 @@
       "id": "bind-04",
       "severity": "High",
       "title": "Proofs are bound to the request and the token",
-      "detail": "htm, htu and ath are all checked. Test a proof from a different endpoint and a proof paired with a different token.",
+      "detail": "htm, htu and ath are all checked, htu without its query and fragment. Test a proof from a different endpoint and a proof paired with a different token.",
       "lesson": "Sender-constrained tokens",
       "lesson_path": "topics/sender-constrained-tokens/index.html#reference",
       "applicability": {
