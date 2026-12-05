@@ -8,15 +8,15 @@ The project may describe itself as enterprise-grade only while all nine criteria
 
 ## Current status
 
-**Not yet meeting all enterprise-quality criteria.** The project meets 7 of 9 criteria. Independent content review and an evidence-bearing release are outstanding.
+**Not yet meeting all enterprise-quality criteria.** The project meets 6 of 9 criteria. Independent content review and an evidence-bearing release are outstanding, and the applicability filter is Partial until its fix is checked in a browser on the built site.
 
-Last updated 2026-10-11. Each status is as of the commit that last changed this file.
+Last updated 2026-12-04. Each status is as of the commit that last changed this file.
 
 | # | Criterion | Status |
 |---|---|---|
 | 1 | Written criteria | Pass |
 | 2 | Independent content review | Not met |
-| 3 | Applicability filter shipped | Pass |
+| 3 | Applicability filter shipped | Partial |
 | 4 | Applicability rules in the repository | Pass |
 | 5 | Stable checklist IDs and machine-readable checklist | Pass |
 | 6 | Repository governance | Pass |
@@ -60,7 +60,7 @@ When every row reads Pass, this section will say: **The project meets the enterp
 
 The static `checklist/index.html` continues to show all 336 items.
 
-**Status: Pass.** `app/src/ApplicabilityFilter.jsx` on the hosted checklist, evaluated by `app/src/applicability.js`. Its tests (`app/src/applicability.test.js`) cover each rule above and run against all 336 conditions, and both workflows run them before the build. On the commit that added it, the browser evaluator gave the same hidden items as `tools/check_applicability.py` on 5,000 random answer sets, and axe-core found no violations on the checklist page with every question panel open, answers given, a refused answer shown and the set-aside list open, in light and dark at desktop and mobile width. The static `checklist/index.html` is unchanged. Version 1 of the model declared `oidc` implies `jwt`, which is not a guarantee; version 2 (2026-10-09) removes it. The removal only ever shows more: over every assignment of `oidc`, `jwt` and `oauth` valid under both versions, 14 evaluations go from false to unknown and none from shown to hidden (`AGENTS.md`, Decisions, 2026-10-09). The tests now assert that `oidc` Yes with `jwt` No is accepted and that `jwt` No no longer hides the OpenID Connect items. Version 3 (2026-10-25) adds the fact `sse` with no implications, for three new items; the tests assert that `sse` No hides those three and nothing else. The 5,000-set comparison and the accessibility run described above were made on the commit that added the filter and were not repeated for version 3.
+**Status: Partial.** The evaluator meets the rules above; the page did not show its result. An outside review on 2026-12-02 found that items the filter set aside stayed in the main list: the filter sets `hidden` on each row, and the row's `display:grid` in `app/theme.css` outranks the browser's own rule for `hidden`. The evaluator tests passed throughout because they never render a page. The commit that recorded this adds `.checks li[data-check][hidden]{display:none}`, which was checked in Chrome on checklist rows styled by `app/theme.css`, at 1280 and 390 pixels wide: rows with `hidden` set no longer take up space and the others are unchanged. It was not checked on the built site. This goes back to Pass when a browser check on `app/dist` confirms that the count, the main list and the set-aside list agree, including after an answer is changed back to Not known. The same commit makes `msc-09` `always`, because a team can build and sign its own models without obtaining any artifact elsewhere, and no fact asks whether it does. The rest of this section is the earlier record. `app/src/ApplicabilityFilter.jsx` on the hosted checklist, evaluated by `app/src/applicability.js`. Its tests (`app/src/applicability.test.js`) cover each rule above and run against all 336 conditions, and both workflows run them before the build. On the commit that added it, the browser evaluator gave the same hidden items as `tools/check_applicability.py` on 5,000 random answer sets, and axe-core found no violations on the checklist page with every question panel open, answers given, a refused answer shown and the set-aside list open, in light and dark at desktop and mobile width. The static `checklist/index.html` is unchanged. Version 1 of the model declared `oidc` implies `jwt`, which is not a guarantee; version 2 (2026-10-09) removes it. The removal only ever shows more: over every assignment of `oidc`, `jwt` and `oauth` valid under both versions, 14 evaluations go from false to unknown and none from shown to hidden (`AGENTS.md`, Decisions, 2026-10-09). The tests now assert that `oidc` Yes with `jwt` No is accepted and that `jwt` No no longer hides the OpenID Connect items. Version 3 (2026-10-25) adds the fact `sse` with no implications, for three new items; the tests assert that `sse` No hides those three and nothing else. The 5,000-set comparison and the accessibility run described above were made on the commit that added the filter and were not repeated for version 3.
 
 ### 4. Applicability rules in the repository
 

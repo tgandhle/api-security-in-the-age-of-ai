@@ -549,6 +549,9 @@ ul.controls li>.label:first-child{position:absolute;left:1.1rem;top:1.05rem;marg
 /* On a lesson page a check carries its id and severity as attributes only.
    Both are shown here; the words come from the page, not from this file. */
 .checks li[data-check]{display:grid;grid-template-columns:5.6rem minmax(0,1fr) auto;column-gap:1rem;row-gap:.15rem;align-items:start;font-size:15px}
+/* The applicability filter sets hidden on rows it rules out. The display:grid above
+   outranks the browser's own [hidden]{display:none}, so restate it for these rows. */
+.checks li[data-check][hidden]{display:none}
 .checks li[data-check]::before{content:attr(data-severity);grid-column:1;grid-row:1 / span 2;justify-self:start;margin-top:.2rem;
   font-family:var(--mono);font-size:11px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;line-height:1.5;padding:1px 7px;
   border-radius:5px;border:1px solid color-mix(in srgb,var(--g-stroke) 45%,transparent);background:var(--g-fill);color:var(--g-text)}
