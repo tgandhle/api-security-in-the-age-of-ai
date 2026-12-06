@@ -73,10 +73,13 @@ def check_approval(approval, params, key, now=NOW, spent=None):
     if spent is not None:
         if approval["nonce"] in spent:
             raise Refused("approval has already been used")
+    # Compared as JSON, the form the MAC covers: in Python 1 == True and
+    # 1 == 1.0, but an approval for 1 seat is not an approval for true.
     actual = {k: params[k] for k in approval["cover"] if k in params}
-    if actual != approval["covered"]:
+    if canonical(actual) != canonical(approval["covered"]):
         changed = sorted(k for k in approval["cover"]
-                         if params.get(k) != approval["covered"].get(k))
+                         if canonical([params.get(k)])
+                         != canonical([approval["covered"].get(k)]))
         raise Refused("changed after approval: %s" % ",".join(changed))
     if spent is not None:
         spent.add(approval["nonce"])
@@ -360,6 +363,15 @@ def main():
           "refused: changed after approval: session",
           outcome(check_approval, for_them,
                   presented(original, "user-41", "s-2"), key))
+
+    print()
+    print("Part G: a value that compares equal in Python but is not the same.")
+    seats = approve({"booking": "bkg-1001", "seats": 1}, key)
+    check("approved for seats 1, run with seats true",
+          "refused: changed after approval: seats",
+          outcome(check_approval, seats, {"booking": "bkg-1001", "seats": True}, key))
+    check("  run with seats 1", "executed",
+          outcome(check_approval, seats, {"booking": "bkg-1001", "seats": 1}, key))
 
     failures = [r for r in RESULTS if r[2] != r[1]]
     print()

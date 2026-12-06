@@ -250,7 +250,10 @@ Part E: packages, and an inventory.
 62.   after the adapter and the plain install                           ['model exampleair/fare-model', 'adapter refund-tone-adapter', 'library faretensor 1.9.0', 'library faretensor-utils 0.1.0']
 63. inventory entries with no licence recorded                          ['dataset refund-requests-2026q2']
 
-all 63 lab checks passed</code></pre>
+Part F: a malformed header is refused, not raised.
+64. a names list that holds a list, not a string                        refused: bad names
+
+all 64 lab checks passed</code></pre>
 <div class="prose">
 <p>Checks 3 to 6 are the first point. Loading the hostile pickle called a function (check 3) and returned an object that looks exactly like the clean weights (check 4), so the caller sees nothing wrong. The file can be read without loading it (check 5), and a scanner that looks for known bad names calls it clean (check 6), because the name in this file is not on its list. The restricted loader refuses it (check 7) by allowing nothing, which is the difference between an <a href="../../glossary/index.html#allowlist">allowlist</a> and a <a href="../../glossary/index.html#blocklist">blocklist</a>.</p>
 <p>Checks 12 to 17 are the limit of the format. A header that tries to name the same function is refused as an unknown key (check 12), and parsing called nothing (check 14). Then the backdoored weights parse cleanly (check 15) and approve a request that the clean model sends to review (checks 16 and 17). The format removed one way in. The backdoor is in the numbers.</p>
@@ -258,6 +261,7 @@ all 63 lab checks passed</code></pre>
 <p>Checks 29 to 34 are what a signature does. It catches a swapped file, an added file, a different signer and a forged claim (checks 29 to 32). It accepts the backdoored model that the expected pipeline signed (check 33).</p>
 <p>Checks 40 and 41 are the same release with two evaluation sets. Checks 42 to 45 are the adapter: the base passes the gate, the adapter is applied afterwards, and the deployed digest is no longer the verified one (check 43). Run on what deploys, the gate gives four reasons (check 45). Checks 46 to 48 show honest weights failing one case after quantization, with a valid signature and valid provenance. Checks 49 and 50 are the provenance record itself: a record edited after it was signed, and a correctly signed record from a builder the policy does not name.</p>
 <p>Checks 57 to 60 separate two package attacks. Changed bytes under a pinned version are caught by the hash in the lock file (check 57) and taken by a plain install (check 58). The invented name is not caught by a hash (check 59), because the hash was taken from the attacker's package. It is caught by asking whether the name is in the index you curate (check 60). Check 62 is the inventory finding all of it afterwards: the changed model, the adapter and two packages.</p>
+<p>Part F is a malformed header. A <code>names</code> list that holds a list where a string belongs used to raise <code>TypeError</code> from inside the parser, because the duplicate check built a set before the type check ran. A loader that refuses has to refuse every input it is given, so the type check now comes first, and check 64 is the refusal.</p>
 <p><strong>Try next:</strong></p>
 <ul>
 <li>Add <code>"exampleair_model_hooks.record_load"</code> to <code>SCANNER_DENYLIST</code>. Check 6 prints <code>flagged</code> where the published run prints <code>clean</code>, and the lab exits 1 with that one failure. The scanner catches the name once somebody has listed it, which is after the first victim.</li>
@@ -287,7 +291,7 @@ all 63 lab checks passed</code></pre>
 <p class="kicker">Exercises</p>
 <h2>Change one thing and predict the output</h2>
 <div class="prose">
-<p>Each exercise edits one place in <a href="../../labs/model_supply_chain_lab.py"><code>labs/model_supply_chain_lab.py</code></a> and asks what the run prints. The answers are the real output of each variant, not a reading of the code. The published run prints 76 lines and ends <code>all 63 lab checks passed</code>. None of the edits needs a package.</p>
+<p>Each exercise edits one place in <a href="../../labs/model_supply_chain_lab.py"><code>labs/model_supply_chain_lab.py</code></a> and asks what the run prints. The answers are the real output of each variant, not a reading of the code. The published run prints 79 lines and ends <code>all 64 lab checks passed</code>. None of the edits needs a package.</p>
 </div>
 
 <article class="exercise" data-exercise data-exercise-id="msc-x1" data-covers="msc-01">

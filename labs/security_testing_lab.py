@@ -888,6 +888,9 @@ REGRESSION = (
      "control": "cfg-06",
      "steps": (("agent-1", "GET", "/debug/config", None),),
      "expect": 404},
+    # REG-07 has no confirm step, and through this API cannot have one: no
+    # request reads a refund total, and every later refund answers 409
+    # whatever the total is. Part E's hand-written test reads the total instead.
     {"id": "REG-07", "finding": "refundBooking: second refund accepted",
      "control": "flow-03",
      "steps": (("agent-1", "POST", "/admin/refunds", REFUND_300),

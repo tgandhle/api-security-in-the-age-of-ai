@@ -110,6 +110,9 @@ RULES = [
     ("hook-01", "High", 16, "webhook_verification",
      lambda d: d["webhook_verification"] != "signature+timestamp",
      "The webhook signature does not cover the timestamp"),
+    # ver-01 compares counts, because DESIGN records counts. Three versions
+    # reachable and three documented, but not the same three, passes it; a
+    # real review compares the two lists.
     ("ver-01", "Medium", 18, "versions_reachable",
      lambda d: d["versions_reachable"] > d["versions_documented"],
      "More versions answer than the documentation lists, so the list did not "

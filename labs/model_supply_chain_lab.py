@@ -248,8 +248,10 @@ def parse_weights(blob):
     if header["format"] != FORMAT or header["dtype"] != "int16-le":
         raise FormatError("unknown format")
     names, threshold = header["names"], header["threshold"]
-    if not isinstance(names, list) or len(set(names)) != len(names) \
-            or not all(isinstance(n, str) for n in names):
+    # Strings first: set() of a list that holds a list raises TypeError, and
+    # a parser that refuses has to refuse every input, not crash on some.
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names) \
+            or len(set(names)) != len(names):
         raise FormatError("bad names")
     if not isinstance(threshold, int) or isinstance(threshold, bool):
         raise FormatError("bad threshold")
@@ -823,6 +825,12 @@ def run():
     record("inventory entries with no licence recorded",
            ["dataset refund-requests-2026q2"],
            [describe(c) for c in inventory if "licence" not in c])
+
+    section("Part F: a malformed header is refused, not raised.")
+    nested = canonical({"format": FORMAT, "dtype": "int16-le", "names": [["fare"], "tax"],
+                        "threshold": THRESHOLD, "data_offsets": [0, 4]})
+    record("a names list that holds a list, not a string", "refused: bad names",
+           try_parse(struct.pack("<Q", len(nested)) + nested + bytes(4)))
 
     width = max(len(label) for label, _, _ in RESULTS if label is not None)
     for label, expected, actual in RESULTS:
